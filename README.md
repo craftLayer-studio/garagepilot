@@ -1,5 +1,7 @@
 # GaragePilot
 
+**Live (planned):** https://garagepilot.craftlayer.store · **Status:** MVP, demo data, simulated messaging and payments.
+
 **Tagline:** Digital job cards, WhatsApp approvals, and service reminders that bring every car back.
 
 GaragePilot runs the service desk of independent car and bike garages, car wash and detailing studios in India. Every vehicle gets a digital job card with photo and video inspection. The customer scans a QR on the job card (or taps a WhatsApp link) to see live repair status and approve estimates. GST invoices, parts stock and mechanic tasks sit in the same app. Service-due reminders based on kilometres and date bring the vehicle back, and repeat visits are where the money is.
@@ -26,6 +28,67 @@ Tier 1 suburbs and Tier 2 cities first (Pune, Ahmedabad, Jaipur, Lucknow, Chandi
 
 P1: car wash subscriptions, insurance claim tracker, online booking, loyalty.
 
+## Status
+
+MVP with a seeded fictional demo garage ("Sahyadri Motor Works (Demo)", Pune). WhatsApp/SMS go to a simulated outbox, payments are UPI intent links plus staff-confirmed cash/UPI entries. No real API keys or third-party calls.
+
+## How to run
+
+Requirements: Node 20.9+ and pnpm 11.
+
+```bash
+pnpm install
+cp .env.example .env.local      # optional; defaults work for local dev
+pnpm dev                        # next dev --webpack on http://localhost:3000
+# or a chosen port: pnpm dev -p 3141  (set APP_URL=http://localhost:3141 so QR links match)
+```
+
+The first request creates a PGlite database in `./.data/pglite`, applies the migrations and seeds the demo garage. Set `DATABASE_URL` to use Postgres instead.
+
+| Command | What it does |
+|---|---|
+| `pnpm db:seed` | Seed the demo garage if the database is empty (`--reset` wipes and reseeds) |
+| `pnpm db:generate` | Generate a SQL migration after changing `src/server/db/schema.ts` |
+| `pnpm typecheck && pnpm lint && pnpm test && pnpm build` | Quality gates (CI runs the same) |
+| `pnpm exec astryx doctor --built .` | Astryx design-system check |
+
+## Demo walkthrough
+
+| Step | URL | What to do |
+|---|---|---|
+| 1 | `/` | Landing page. "Try the demo" goes to sign-in. |
+| 2 | `/login` | Pick **Imran Shaikh (advisor)**. The OTP is shown on screen, labelled demo. |
+| 3 | `/app` | Workshop board: jobs by stage and the bay board (live, polls every few seconds). |
+| 4 | `/app/check-in` | Check a vehicle in: reg no., odometer, fuel, complaints, checklist, photos, consent (two unticked boxes). |
+| 5 | `/app/jobs/<id>` | Add parts from stock and labour, assign bay and mechanic, add tasks, then "Send estimate on WhatsApp". |
+| 6 | `/app/outbox` | The simulated WhatsApp message with the status link (and a `wa.me` link to send by hand). |
+| 7 | `/j/<token>` | Customer page (also the job card QR): live status, approve or decline each line, consent opt-out, UPI pay. |
+| 8 | `/app/jobs/<id>` | Move to In repair, Ready; create the GST invoice (stock is deducted), record cash/UPI, deliver. Next service due is set. |
+| 9 | `/app/jobs/<id>/print`, `/app/jobs/<id>/invoice` | Printable job card with QR and printable GST invoice (HSN/SAC, CGST/SGST, UPI QR). |
+| 10 | `/app/reminders` | Due-for-service list (date or km); "Send due reminders now"; booking requests. |
+| 11 | `/b/demo-sahyadri-motors` | Public counter-QR booking page (captures phone with consent). |
+| 12 | `/login` as **Sandeep Kulkarni (owner)** then `/owner` | Revenue, average repair order, parts margin, collections, jobs by stage, due list, follow-up results, send an offer. |
+| 13 | `/owner/settings`, `/owner/qr` | Garage details, GSTIN, UPI ID, service interval, bays; printable QR sheet. |
+
+Mechanics (Ravi, Arjun, Mahesh) see only their own jobs and tasks.
+
+## Features built vs planned
+
+| Feature (P0 from the product plan) | State |
+|---|---|
+| Vehicle and customer records with history | Built (customer CRM keyed by phone, vehicles, odometer history). Excel/Vyapar import: planned |
+| Digital job card: complaints, odometer, fuel, checklist, photos | Built (photos stored on local disk in dev). Video: planned |
+| QR job card and live status link | Built (QR on printed job card, status page polls) |
+| Estimate with line-item approval | Built (public page; message to simulated WhatsApp outbox). Photos per line: planned |
+| GST invoice, UPI link, cash entry | Built (HSN for parts, SAC 998714 for labour, CGST/SGST, round-off, printable). Credit (udhaar) ledger: partial (partial payments and balance tracked) |
+| Service-due engine and reminders with booking link | Built (date or km, avg daily km, 15-day/3-day/overdue steps, booking page) |
+| Parts inventory: stock, purchase entry, reorder alert | Built (stock deducted on invoice, part-wise margin) |
+| Mechanic assignment and status updates | Built (bay board, tasks, mechanic-limited moves) |
+| Owner dashboard | Built (jobs by stage, revenue, ARO, parts margin, collections, due list, follow-up results) |
+| P1: wash subscriptions, insurance tracker, review funnel, OCR, languages | Planned |
+
+Security notes: phone + OTP sign-in with an httpOnly HMAC-signed session cookie; roles checked on the server for every staff action; every query filters by `org_id`; public endpoints are rate-limited; job links use 128-bit random tokens; totals are computed on the server; consent is recorded per purpose with notice version, time and channel.
+
 ## Pricing (summary)
 
 | Plan | INR / month (billed yearly) | USD | Fit |
@@ -40,7 +103,7 @@ Anchors: RAMP Garage Management lists ₹9,870/year; GaragePlug is quote-based w
 
 | Doc | What it covers |
 |---|---|
-| [AGENTS.md](AGENTS.md) | Brief for AI agents: context, glossary, decisions, open questions |
+| [AGENTS.md](AGENTS.md) | Brief for AI agents: context, glossary, decisions, open questions, code rules |
 | [01 Product plan](docs/01-product-plan.md) | ICP, personas, journeys, features P0/P1/P2, data model, metrics |
 | [02 Problems and benefits](docs/02-problems-and-benefits.md) | Problem, solution and benefit per stakeholder |
 | [03 Pros, cons, risks](docs/03-pros-cons-risks.md) | Risks, mitigations, kill criteria |
@@ -53,5 +116,7 @@ Built on the CraftLayer shared core: [core/README.md](https://github.com/craftLa
 ## Licence
 
 Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Personal, educational, research and non-profit use is free. **Any commercial use requires a paid licence or written permission from CraftLayer Studio.** See [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
+
+Contact: garagepilot@craftlayer.store (product), hello@craftlayer.store (general), licensing@craftlayer.store (commercial licences). Company site: https://craftlayer.store.
 
 Part of the [CraftLayer Products](https://github.com/craftLayer-studio/craftlayer-products) portfolio.

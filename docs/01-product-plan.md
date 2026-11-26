@@ -67,15 +67,15 @@ Priority key: P0 = MVP, sellable in 6–8 weeks; P1 = months 3–6; P2 = months 
 
 | Feature | Priority | Metric moved | Notes |
 |---|---|---|---|
-| Vehicle and customer records with history | P0 | Activation | Import from Excel/Vyapar |
-| Digital job card (complaints, odometer, fuel, photos, video) | P0 | Activation, retention | Under 2 minutes per check-in |
-| QR job card and WhatsApp live status link | P0 | Retention | |
-| Estimate with line-item WhatsApp approval | P0 | Revenue (ARO) | Photos per line |
-| GST invoice, UPI link, cash entry, credit (udhaar) ledger | P0 | Revenue | Parts and labour lines with HSN/SAC |
-| Service-due engine (km + date) and reminders with booking link | P0 | Retention | The main reason to buy |
-| Basic parts inventory (stock, purchase entry, reorder alert) | P0 | Revenue | |
-| Mechanic assignment and status updates in staff app | P0 | Activation | |
-| Owner dashboard: jobs, revenue, ARO, parts margin, due list | P0 | Retention | |
+| Vehicle and customer records with history (built in MVP; import planned) | P0 | Activation | Import from Excel/Vyapar |
+| Digital job card (complaints, odometer, fuel, photos, video) (built in MVP, except video) | P0 | Activation, retention | Under 2 minutes per check-in |
+| QR job card and WhatsApp live status link (built in MVP, simulated WhatsApp) | P0 | Retention | |
+| Estimate with line-item WhatsApp approval (built in MVP) | P0 | Revenue (ARO) | Photos per line |
+| GST invoice, UPI link, cash entry, credit (udhaar) ledger (built in MVP; udhaar ledger partial) | P0 | Revenue | Parts and labour lines with HSN/SAC |
+| Service-due engine (km + date) and reminders with booking link (built in MVP) | P0 | Retention | The main reason to buy |
+| Basic parts inventory (stock, purchase entry, reorder alert) (built in MVP) | P0 | Revenue | |
+| Mechanic assignment and status updates in staff app (built in MVP) | P0 | Activation | |
+| Owner dashboard: jobs, revenue, ARO, parts margin, due list (built in MVP) | P0 | Retention | |
 | Declined-work follow-ups | P1 | Revenue | |
 | Car wash subscriptions and passes | P1 | Revenue, retention | Core payments + loyalty |
 | Insurance claim tracker | P1 | Revenue | Days outstanding per insurer |
