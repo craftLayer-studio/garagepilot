@@ -5,7 +5,15 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  {
+    rules: {
+      // QR codes are inline SVG data URIs and photos come from an auth-checked route; next/image adds nothing.
+      "@next/next/no-img-element": "off",
+      // Sign-in, sign-out and demo reset intentionally do a full page load to drop client state.
+      "@next/next/no-location-assign-relative-destination": "off",
+    },
+  },
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", ".data/**"]),
 ]);
 
 export default eslintConfig;
