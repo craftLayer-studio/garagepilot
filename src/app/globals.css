@@ -1,0 +1,20 @@
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+
+body {
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+  font-family: var(--font-family-body);
+}
+
+/* Printable job cards, invoices and QR sheets: hide navigation and controls. */
+@media print {
+  nav,
+  header,
+  [className="gp-noprint"] {
+    display: none !important;
+  }
+  body {
+    background: white;
+  }
+}
