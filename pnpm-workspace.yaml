@@ -4,3 +4,4 @@ allowBuilds:
   esbuild: true
   "@astryxdesign/cli": false
   "@astryxdesign/core": false
+  workerd: true

@@ -13,7 +13,7 @@ const eslintConfig = defineConfig([
       "@next/next/no-location-assign-relative-destination": "off",
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", ".data/**"]),
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", ".data/**", ".open-next/**", ".wrangler/**", "cloudflare-env.d.ts"]),
 ]);
 
 export default eslintConfig;

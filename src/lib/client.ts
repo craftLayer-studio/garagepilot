@@ -17,7 +17,7 @@ export function useLive<T>(url: string | null, intervalMs = POLL_MS) {
     const load = async () => {
       try {
         const res = await fetch(url, { cache: "no-store" });
-        const json = await res.json();
+        const json = (await res.json()) as { error?: unknown };
         if (!alive) return;
         setStatus(res.status);
         if (res.ok) {
@@ -53,7 +53,7 @@ export async function api<T = unknown>(url: string, method: string, body?: unkno
     headers: body === undefined || body instanceof FormData ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
   });
-  const json = await res.json().catch(() => ({}));
+  const json = (await res.json().catch(() => ({}))) as { error?: unknown };
   if (!res.ok) throw new ApiError(typeof json.error === "string" ? json.error : `Request failed (${res.status})`);
   return json as T;
 }

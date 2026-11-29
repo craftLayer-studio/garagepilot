@@ -47,10 +47,44 @@ The first request creates a PGlite database in `./.data/pglite`, applies the mig
 
 | Command | What it does |
 |---|---|
-| `pnpm db:seed` | Seed the demo garage if the database is empty (`--reset` wipes and reseeds) |
+| `pnpm db:migrate` | Apply the committed SQL migrations to `DATABASE_URL` |
+| `pnpm db:seed` | Seed the demo garage if the database is empty (`--reset` wipes and reseeds); safe to run twice |
 | `pnpm db:generate` | Generate a SQL migration after changing `src/server/db/schema.ts` |
 | `pnpm typecheck && pnpm lint && pnpm test && pnpm build` | Quality gates (CI runs the same) |
 | `pnpm exec astryx doctor --built .` | Astryx design-system check |
+
+## Deploy (Cloudflare Workers)
+
+Built with [OpenNext for Cloudflare](https://opennext.js.org/cloudflare) and served at `https://garagepilot.craftlayer.store`. Config: `wrangler.jsonc`, `open-next.config.ts`.
+
+| Command | What it does |
+|---|---|
+| `pnpm cf:build` | Build the Worker into `.open-next/` |
+| `pnpm cf:preview` | Build and run it locally in workerd |
+| `pnpm cf:deploy` | Build and deploy |
+| `pnpm cf-typegen` | Regenerate `cloudflare-env.d.ts` after editing `wrangler.jsonc` |
+
+**Bindings**
+
+| Binding | Type | Use |
+|---|---|---|
+| `ASSETS` | Static assets | `.open-next/assets` |
+| `WORKER_SELF_REFERENCE` | Service | OpenNext self-reference |
+| `HYPERDRIVE` | Hyperdrive | Postgres (Neon). Replace `REPLACE_WITH_HYPERDRIVE_ID` with the real id |
+| `UPLOADS` | R2 bucket `craftlayer-uploads` | Inspection photos under the `garagepilot/` key prefix. Private: served only through the auth-checked `/api/media/[id]` |
+
+**Vars:** `APP_URL=https://garagepilot.craftlayer.store`. Optional: `DEMO_MODE=off` to hide on-screen OTPs and the demo reset (then `SESSION_SECRET` is mandatory).
+
+**Secrets** (`wrangler secret put`): `SESSION_SECRET` (32+ random characters).
+
+**Database:** on Workers the app connects with `pg` over `HYPERDRIVE`, one pool per request, and does not run migrations or seed itself. Before the first deploy run, against the Neon URL:
+
+```bash
+DATABASE_URL=postgres://... pnpm db:migrate
+DATABASE_URL=postgres://... pnpm db:seed
+```
+
+PGlite is dev/test only: `next.config.ts` swaps `src/server/db/pglite.ts` for a stub in the Workers build, so its WASM is not in the Worker bundle. Local dev keeps PGlite and disk uploads in `./.data/`.
 
 ## Demo walkthrough
 

@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "garagepilot",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "binding": "ASSETS", "directory": ".open-next/assets" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "garagepilot" }],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/garagepilot"
+    }
+  ],
+  // Inspection photos, stored under the garagepilot/ key prefix. Private: served only via /api/media/[id].
+  "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "craftlayer-uploads" }],
+  "routes": [{ "pattern": "garagepilot.craftlayer.store", "custom_domain": true }],
+  "vars": { "APP_URL": "https://garagepilot.craftlayer.store" },
+  // Secrets (set with `wrangler secret put`): SESSION_SECRET
+  "observability": { "enabled": true }
+}

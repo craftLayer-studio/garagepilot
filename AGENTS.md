@@ -79,7 +79,7 @@ GaragePilot-specific modules: job card and DVI, estimate approval, parts invento
 | Path | What lives there |
 |---|---|
 | `src/domain/` | Pure business rules, no React/Next/IO: job stages, GST maths, estimates, stock, service-due engine, consent, money (paise), phone and reg-no parsing. Tests next to each file. |
-| `src/server/db/` | Drizzle schema, client (PGlite file DB in dev, in-memory in tests, `pg` when `DATABASE_URL` is set), SQL migrations, seed CLI |
+| `src/server/db/` | Drizzle schema, client (PGlite file DB in dev, in-memory in tests, `pg` when `DATABASE_URL` is set, `pg` over Hyperdrive per request on Workers), SQL migrations, migrate and seed CLIs. PGlite lives only in `pglite.ts`, stubbed out of the Workers build |
 | `src/server/store/` | Data access and use cases. Every function takes a `StaffCtx` (org, staff, role) or a public token and filters by `org_id`. Transactions for multi-row writes. |
 | `src/server/http.ts` | Thin route-handler helpers: `handle`, `requireStaff(roles)`, input parsing, public rate limit |
 | `src/app/api/` | Route handlers: parse and validate, call the store, return JSON |
@@ -88,7 +88,7 @@ GaragePilot-specific modules: job card and DVI, estimate approval, parts invento
 
 ### Commands
 
-`pnpm dev`, `pnpm build` (both `--webpack`), `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm db:generate`, `pnpm db:seed [--reset]`, `pnpm exec astryx doctor --built .`. Dev servers for checks use ports 3101-3199; stop them when done.
+`pnpm dev`, `pnpm build` (both `--webpack`), `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm db:generate`, `pnpm db:migrate`, `pnpm db:seed [--reset]`, `pnpm cf:build` (Cloudflare Workers via OpenNext; see README "Deploy"), `pnpm exec astryx doctor --built .`. Dev servers for checks use ports 3101-3199; stop them when done.
 
 ### Rules
 
@@ -98,6 +98,7 @@ GaragePilot-specific modules: job card and DVI, estimate approval, parts invento
 - Messaging goes through `sendToCustomer` and the simulated adapter (outbox table). Add real providers as adapters; never call third parties from the store.
 - Job stage changes go through `assertTransition`; add stages there first, with tests.
 - Schema changes: edit `schema.ts`, run `pnpm db:generate`, commit the SQL.
+- Workers: no filesystem writes or long-lived timers at runtime. Photos go to the `UPLOADS` R2 binding under `garagepilot/` (`src/server/media.ts`); never import PGlite outside `src/server/db/pglite.ts`.
 - UI: Astryx components and tokens only (no raw `div`/`span` layout, no hex/px, no Tailwind). Theme: `stone` via `src/astryx-themes.ts` (generated; do not edit).
 - Commits: conventional subjects. Never add a `Co-Authored-By` trailer or a "Generated with" line.
 

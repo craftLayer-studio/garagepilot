@@ -1,9 +1,9 @@
 /* pnpm db:seed [--reset]: seed the dev database with the demo garage. */
-import { getDb } from "./client";
+import { createNodeDb } from "./client";
 import { resetAll, seedDemo, seedIfEmpty } from "../seed";
 
 async function main() {
-  const db = await getDb(); // auto-seeds an empty database
+  const db = await createNodeDb();
   if (process.argv.includes("--reset")) {
     await resetAll(db);
     await seedDemo(db);

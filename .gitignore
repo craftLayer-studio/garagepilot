@@ -12,3 +12,7 @@ next-env.d.ts
 !.env.example
 *.pem
 .vercel
+
+# Cloudflare
+.open-next/
+.wrangler/
