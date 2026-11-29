@@ -9,7 +9,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "id": "0ed68c13fc274b4cb22e246ebc1883f7",
       "localConnectionString": "postgres://postgres:postgres@localhost:5432/garagepilot"
     }
   ],
