@@ -7,7 +7,7 @@ import { getDb } from "@/server/db/client";
 import { jobCards } from "@/server/db/schema";
 import { invoiceProps } from "@/server/invoice-page";
 
-export const metadata: Metadata = { title: "Invoice", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Bill", robots: { index: false, follow: false } };
 
 export default async function PublicInvoicePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

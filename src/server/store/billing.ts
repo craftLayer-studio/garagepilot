@@ -1,22 +1,33 @@
-import { and, asc, eq } from "drizzle-orm";
-import { buildUpiUri, computeInvoice, deductStock, formatINR, invoiceNumber, isValidVpa, lineAmount, StockError } from "@/domain";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import {
+  buildUpiUri,
+  chargedGstRate,
+  computeInvoice,
+  deductStock,
+  formatINR,
+  invoiceNumber,
+  isGstRegistered,
+  isValidVpa,
+  lineAmount,
+  StockError,
+} from "@/domain";
 import type { DB } from "../db/client";
 import { estimateLines, invoices, jobCards, orgs, parts, payments, stockMovements } from "../db/schema";
 import { DESK, type StaffCtx } from "./context";
 import { notFound, StoreError } from "./errors";
 import { newId } from "./ids";
-import { requireRole, statusLink } from "./jobs";
+import { lockJob, requireRole, statusLink } from "./jobs";
 import { sendToCustomer } from "./messaging";
 
 /**
- * Create the GST invoice from approved lines. Totals come from the stored lines, never from the client.
+ * Create the bill from approved lines: with GST for a registered garage, a plain bill without a GSTIN.
+ * Totals come from the stored lines, never from the client. A ₹0 bill has nothing to pay, so it starts as paid.
  * Part stock is deducted in the same transaction; insufficient stock aborts the invoice.
  */
 export async function createInvoice(db: DB, ctx: StaffCtx, jobId: string, now = Date.now()) {
   requireRole(ctx, DESK);
   return db.transaction(async (tx) => {
-    const [job] = await tx.select().from(jobCards).where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
-    if (!job) throw notFound("Job card");
+    const job = await lockJob(tx, ctx.orgId, jobId);
     const [existing] = await tx.select().from(invoices).where(and(eq(invoices.orgId, ctx.orgId), eq(invoices.jobId, jobId)));
     if (existing) throw new StoreError(409, `Already invoiced as ${existing.number}`);
     const lines = await tx
@@ -24,10 +35,16 @@ export async function createInvoice(db: DB, ctx: StaffCtx, jobId: string, now = 
       .from(estimateLines)
       .where(and(eq(estimateLines.orgId, ctx.orgId), eq(estimateLines.jobId, jobId)))
       .orderBy(asc(estimateLines.createdAt));
+    if (lines.some((l) => l.status === "draft")) throw new StoreError(409, "Some lines are not shared with the customer yet. Share or remove them first");
     if (lines.some((l) => l.status === "proposed")) throw new StoreError(409, "Some estimate lines are still waiting for the customer");
     const approved = lines.filter((l) => l.status === "approved");
-    if (approved.length === 0) throw new StoreError(409, "No approved lines to invoice");
+    if (approved.length === 0) throw new StoreError(409, "No approved lines to bill");
 
+    // Lock the parts in one fixed order, so two bills that use the same parts wait for each other.
+    const partIds = approved.flatMap((l) => (l.kind === "part" && l.partId ? [l.partId] : []));
+    if (partIds.length) {
+      await tx.select({ id: parts.id }).from(parts).where(and(eq(parts.orgId, ctx.orgId), inArray(parts.id, partIds))).orderBy(asc(parts.id)).for("update");
+    }
     let partsCost = 0;
     for (const l of approved.filter((x) => x.kind === "part" && x.partId)) {
       const [p] = await tx.select().from(parts).where(and(eq(parts.orgId, ctx.orgId), eq(parts.id, l.partId as string)));
@@ -53,6 +70,8 @@ export async function createInvoice(db: DB, ctx: StaffCtx, jobId: string, now = 
       partsCost += lineAmount(p.unitCost, l.qty);
     }
 
+    const [org] = await tx.select().from(orgs).where(eq(orgs.id, ctx.orgId)).for("no key update");
+    const registered = isGstRegistered(org.gstin);
     const totals = computeInvoice(
       approved.map((l) => ({
         kind: l.kind as "part" | "labour",
@@ -60,11 +79,10 @@ export async function createInvoice(db: DB, ctx: StaffCtx, jobId: string, now = 
         code: l.code,
         qty: l.qty,
         unitPrice: l.unitPrice,
-        gstRate: l.gstRate,
+        gstRate: chargedGstRate(l.gstRate, registered),
       })),
       false,
     );
-    const [org] = await tx.select().from(orgs).where(eq(orgs.id, ctx.orgId));
     const seq = org.invoiceSeq + 1;
     await tx.update(orgs).set({ invoiceSeq: seq }).where(eq(orgs.id, ctx.orgId));
     const id = newId();
@@ -84,6 +102,7 @@ export async function createInvoice(db: DB, ctx: StaffCtx, jobId: string, now = 
       roundOff: totals.roundOff,
       grandTotal: totals.grandTotal,
       partsCost,
+      status: totals.grandTotal === 0 ? "paid" : "unpaid",
       issuedAt: new Date(now),
     });
     await sendToCustomer(tx, {
@@ -91,7 +110,10 @@ export async function createInvoice(db: DB, ctx: StaffCtx, jobId: string, now = 
       customerId: job.customerId,
       category: "service",
       template: "invoice",
-      body: `${org.name}: invoice ${number} for ${formatINR(totals.grandTotal)}. View and pay by UPI here:`,
+      body:
+        totals.grandTotal === 0
+          ? `${org.name}: bill ${number} is ${formatINR(0)}, nothing to pay. View it here:`
+          : `${org.name}: bill ${number} for ${formatINR(totals.grandTotal)}. View it and pay here:`,
       link: statusLink(job.token),
       refId: job.id,
     });
@@ -111,7 +133,7 @@ export async function recordPayment(
 ) {
   requireRole(ctx, DESK);
   return db.transaction(async (tx) => {
-    const [inv] = await tx.select().from(invoices).where(and(eq(invoices.orgId, ctx.orgId), eq(invoices.id, invoiceId)));
+    const [inv] = await tx.select().from(invoices).where(and(eq(invoices.orgId, ctx.orgId), eq(invoices.id, invoiceId))).for("update");
     if (!inv) throw notFound("Invoice");
     const due = inv.grandTotal - inv.paid;
     if (due <= 0) throw new StoreError(409, "Invoice is already paid");
@@ -136,7 +158,7 @@ export async function recordPayment(
 export function upiLinkFor(org: { upiVpa: string | null; name: string }, inv: { number: string; grandTotal: number; paid: number }) {
   const due = inv.grandTotal - inv.paid;
   if (!org.upiVpa || !isValidVpa(org.upiVpa) || due <= 0) return null;
-  return buildUpiUri({ vpa: org.upiVpa, payeeName: org.name, amount: due, note: `Invoice ${inv.number}`, reference: inv.number });
+  return buildUpiUri({ vpa: org.upiVpa, payeeName: org.name, amount: due, note: `Bill ${inv.number}`, reference: inv.number });
 }
 
 /** Printable invoice data for staff (or for the public page via token). */

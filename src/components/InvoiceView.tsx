@@ -6,7 +6,19 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
-import { formatDateIST, formatINR, formatPhone, formatQty, formatRegNo, type TaxedLine } from "@/domain";
+import {
+  billTitle,
+  formatDateIST,
+  formatINR,
+  formatPhone,
+  formatQty,
+  formatRegNo,
+  isTaxInvoice,
+  PAYMENT_STATE_LABELS,
+  paymentState,
+  plainLine,
+  type TaxedLine,
+} from "@/domain";
 import { PrintButton } from "./PrintButton";
 
 export interface InvoiceViewProps {
@@ -34,14 +46,20 @@ export interface InvoiceViewProps {
   upiQr: string | null;
 }
 
-/** Printable GST tax invoice: parts with HSN, labour with SAC, CGST/SGST split. */
+/**
+ * Printable bill. With a GSTIN it is a tax invoice: parts with HSN, labour with SAC, CGST/SGST split.
+ * Without one it is a plain bill that shows no GST at all.
+ */
 export function InvoiceView({ org, invoice, customer, vehicle, jobNumber, odometerKm, upiLink, upiQr }: InvoiceViewProps) {
   const lines = invoice.lines as TaxedLine[];
   const due = invoice.grandTotal - invoice.paid;
+  const taxInvoice = isTaxInvoice(org.gstin, lines);
+  const title = billTitle(taxInvoice);
+  const state = paymentState(invoice);
   return (
     <VStack gap={5} maxWidth={860}>
       <HStack gap={2} className="gp-noprint">
-        <PrintButton label="Print invoice" />
+        <PrintButton label={taxInvoice ? "Print invoice" : "Print bill"} />
       </HStack>
       <HStack gap={4} hAlign="between" vAlign="start" wrap="wrap">
         <VStack gap={1}>
@@ -50,14 +68,14 @@ export function InvoiceView({ org, invoice, customer, vehicle, jobNumber, odomet
             {org.address}, {org.city}
           </Text>
           <Text>Phone {formatPhone(org.phone)}</Text>
-          <Text>GSTIN {org.gstin ?? "not registered"}</Text>
-          {org.isDemo ? <Text color="secondary">Demo garage: not a real tax invoice.</Text> : null}
+          {taxInvoice ? <Text>GSTIN {org.gstin}</Text> : null}
+          {org.isDemo ? <Text color="secondary">Demo garage: not a real bill.</Text> : null}
         </VStack>
         <VStack gap={1} hAlign="end">
-          <Heading level={2}>Tax invoice</Heading>
+          <Heading level={2}>{title}</Heading>
           <Text weight="semibold">{invoice.number}</Text>
           <Text>{formatDateIST(invoice.issuedAt)}</Text>
-          <Badge variant={invoice.status === "paid" ? "success" : "warning"} label={invoice.status === "paid" ? "Paid" : invoice.status === "partial" ? "Part paid" : "Unpaid"} />
+          <Badge variant={due > 0 ? "warning" : "success"} label={PAYMENT_STATE_LABELS[state]} />
         </VStack>
       </HStack>
       <MetadataList columns="multi">
@@ -76,60 +94,13 @@ export function InvoiceView({ org, invoice, customer, vehicle, jobNumber, odomet
             {jobNumber} · {odometerKm.toLocaleString("en-IN")} km
           </Text>
         </MetadataListItem>
-        <MetadataListItem label="Place of supply">
-          <Text>State code {org.stateCode}</Text>
-        </MetadataListItem>
+        {taxInvoice ? (
+          <MetadataListItem label="Place of supply">
+            <Text>State code {org.stateCode}</Text>
+          </MetadataListItem>
+        ) : null}
       </MetadataList>
-      <Table density="compact">
-        <TableHeader>
-          <TableRow>
-            <TableHeaderCell>Description</TableHeaderCell>
-            <TableHeaderCell>HSN/SAC</TableHeaderCell>
-            <TableHeaderCell>Qty</TableHeaderCell>
-            <TableHeaderCell>Rate</TableHeaderCell>
-            <TableHeaderCell>Taxable</TableHeaderCell>
-            <TableHeaderCell>GST</TableHeaderCell>
-            <TableHeaderCell>CGST</TableHeaderCell>
-            <TableHeaderCell>SGST</TableHeaderCell>
-            <TableHeaderCell>Total</TableHeaderCell>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {lines.map((l, i) => (
-            <TableRow key={i}>
-              <TableCell>
-                <Text>
-                  {l.description} {l.kind === "labour" ? "(labour)" : ""}
-                </Text>
-              </TableCell>
-              <TableCell>
-                <Text>{l.code}</Text>
-              </TableCell>
-              <TableCell>
-                <Text hasTabularNumbers>{formatQty(l.qty)}</Text>
-              </TableCell>
-              <TableCell>
-                <Text hasTabularNumbers>{formatINR(l.unitPrice)}</Text>
-              </TableCell>
-              <TableCell>
-                <Text hasTabularNumbers>{formatINR(l.taxable)}</Text>
-              </TableCell>
-              <TableCell>
-                <Text hasTabularNumbers>{l.gstRate}%</Text>
-              </TableCell>
-              <TableCell>
-                <Text hasTabularNumbers>{formatINR(l.cgst)}</Text>
-              </TableCell>
-              <TableCell>
-                <Text hasTabularNumbers>{formatINR(l.sgst)}</Text>
-              </TableCell>
-              <TableCell>
-                <Text hasTabularNumbers>{formatINR(l.total)}</Text>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      {taxInvoice ? <TaxLines lines={lines} /> : <PlainLines lines={lines} />}
       <HStack gap={6} hAlign="between" vAlign="start" wrap="wrap">
         <VStack gap={2}>
           {upiLink && due > 0 ? (
@@ -141,21 +112,29 @@ export function InvoiceView({ org, invoice, customer, vehicle, jobNumber, odomet
               </HStack>
             </VStack>
           ) : null}
-          <Text type="supporting" color="secondary">
-            Parts {formatINR(invoice.partsTaxable)} and labour {formatINR(invoice.labourTaxable)} before GST.
-          </Text>
+          {taxInvoice ? (
+            <Text type="supporting" color="secondary">
+              Parts {formatINR(invoice.partsTaxable)} and labour {formatINR(invoice.labourTaxable)} before GST.
+            </Text>
+          ) : null}
         </VStack>
         <MetadataList>
-          <MetadataListItem label="Taxable value">
-            <Text hasTabularNumbers>{formatINR(invoice.taxable)}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="CGST">
-            <Text hasTabularNumbers>{formatINR(invoice.cgst)}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="SGST">
-            <Text hasTabularNumbers>{formatINR(invoice.sgst)}</Text>
-          </MetadataListItem>
-          {invoice.igst ? (
+          {taxInvoice ? (
+            <MetadataListItem label="Taxable value">
+              <Text hasTabularNumbers>{formatINR(invoice.taxable)}</Text>
+            </MetadataListItem>
+          ) : null}
+          {taxInvoice ? (
+            <MetadataListItem label="CGST">
+              <Text hasTabularNumbers>{formatINR(invoice.cgst)}</Text>
+            </MetadataListItem>
+          ) : null}
+          {taxInvoice ? (
+            <MetadataListItem label="SGST">
+              <Text hasTabularNumbers>{formatINR(invoice.sgst)}</Text>
+            </MetadataListItem>
+          ) : null}
+          {taxInvoice && invoice.igst ? (
             <MetadataListItem label="IGST">
               <Text hasTabularNumbers>{formatINR(invoice.igst)}</Text>
             </MetadataListItem>
@@ -163,7 +142,7 @@ export function InvoiceView({ org, invoice, customer, vehicle, jobNumber, odomet
           <MetadataListItem label="Round off">
             <Text hasTabularNumbers>{formatINR(invoice.roundOff)}</Text>
           </MetadataListItem>
-          <MetadataListItem label="Grand total">
+          <MetadataListItem label={taxInvoice ? "Grand total" : "Total"}>
             <Text hasTabularNumbers weight="bold">
               {formatINR(invoice.grandTotal)}
             </Text>
@@ -179,5 +158,98 @@ export function InvoiceView({ org, invoice, customer, vehicle, jobNumber, odomet
         </MetadataList>
       </HStack>
     </VStack>
+  );
+}
+
+function TaxLines({ lines }: { lines: TaxedLine[] }) {
+  return (
+    <Table density="compact">
+      <TableHeader>
+        <TableRow>
+          <TableHeaderCell>Description</TableHeaderCell>
+          <TableHeaderCell>HSN/SAC</TableHeaderCell>
+          <TableHeaderCell>Qty</TableHeaderCell>
+          <TableHeaderCell>Rate</TableHeaderCell>
+          <TableHeaderCell>Taxable</TableHeaderCell>
+          <TableHeaderCell>GST</TableHeaderCell>
+          <TableHeaderCell>CGST</TableHeaderCell>
+          <TableHeaderCell>SGST</TableHeaderCell>
+          <TableHeaderCell>Total</TableHeaderCell>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {lines.map((l, i) => (
+          <TableRow key={i}>
+            <TableCell>
+              <Text>
+                {l.description} {l.kind === "labour" ? "(labour)" : ""}
+              </Text>
+            </TableCell>
+            <TableCell>
+              <Text>{l.code}</Text>
+            </TableCell>
+            <TableCell>
+              <Text hasTabularNumbers>{formatQty(l.qty)}</Text>
+            </TableCell>
+            <TableCell>
+              <Text hasTabularNumbers>{formatINR(l.unitPrice)}</Text>
+            </TableCell>
+            <TableCell>
+              <Text hasTabularNumbers>{formatINR(l.taxable)}</Text>
+            </TableCell>
+            <TableCell>
+              <Text hasTabularNumbers>{l.gstRate}%</Text>
+            </TableCell>
+            <TableCell>
+              <Text hasTabularNumbers>{formatINR(l.cgst)}</Text>
+            </TableCell>
+            <TableCell>
+              <Text hasTabularNumbers>{formatINR(l.sgst)}</Text>
+            </TableCell>
+            <TableCell>
+              <Text hasTabularNumbers>{formatINR(l.total)}</Text>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function PlainLines({ lines }: { lines: TaxedLine[] }) {
+  return (
+    <Table density="compact">
+      <TableHeader>
+        <TableRow>
+          <TableHeaderCell>Description</TableHeaderCell>
+          <TableHeaderCell>Qty</TableHeaderCell>
+          <TableHeaderCell>Rate</TableHeaderCell>
+          <TableHeaderCell>Amount</TableHeaderCell>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {lines.map((l, i) => {
+          const { unitPrice, amount } = plainLine(l);
+          return (
+            <TableRow key={i}>
+              <TableCell>
+                <Text>
+                  {l.description} {l.kind === "labour" ? "(labour)" : ""}
+                </Text>
+              </TableCell>
+              <TableCell>
+                <Text hasTabularNumbers>{formatQty(l.qty)}</Text>
+              </TableCell>
+              <TableCell>
+                <Text hasTabularNumbers>{formatINR(unitPrice)}</Text>
+              </TableCell>
+              <TableCell>
+                <Text hasTabularNumbers>{formatINR(amount)}</Text>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }

@@ -4,7 +4,7 @@ import { InvoiceView } from "@/components/InvoiceView";
 import { invoiceProps } from "@/server/invoice-page";
 import { pageStaff } from "@/server/session-page";
 
-export const metadata: Metadata = { title: "Invoice" };
+export const metadata: Metadata = { title: "Bill" };
 
 export default async function StaffInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { db, ctx } = await pageStaff(["owner", "advisor"]);
