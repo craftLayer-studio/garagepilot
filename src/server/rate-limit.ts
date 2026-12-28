@@ -13,3 +13,11 @@ export function rateLimit(key: string, max: number, windowMs: number, now = Date
   entry.count += 1;
   return entry.count <= max;
 }
+
+/**
+ * Address used as the rate-limit key. Cloudflare sets cf-connecting-ip itself; a caller can send any
+ * x-forwarded-for, so that is only a fallback for local runs.
+ */
+export function clientIp(request: Request): string {
+  return request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+}

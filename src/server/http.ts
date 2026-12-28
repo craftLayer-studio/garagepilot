@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { getDb, type DB } from "./db/client";
 import { readSession, resolveStaff, StoreError, type Role, type StaffCtx } from "./store";
-import { rateLimit } from "./rate-limit";
+import { clientIp, rateLimit } from "./rate-limit";
 
 export const SESSION_COOKIE = "gp_session";
 
@@ -34,8 +34,7 @@ export async function requireStaff(roles?: Role[]): Promise<{ db: DB; ctx: Staff
 
 /** Rate-limit a public endpoint by client IP. */
 export function limitPublic(request: Request, bucket: string, max = 30, windowMs = 60_000): void {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
-  if (!rateLimit(`${bucket}:${ip}`, max, windowMs)) throw new StoreError(429, "Too many requests. Please wait a minute");
+  if (!rateLimit(`${bucket}:${clientIp(request)}`, max, windowMs)) throw new StoreError(429, "Too many requests. Please wait a minute");
 }
 
 const MAX_BODY_BYTES = 32_000;
