@@ -2,9 +2,9 @@
 
 **Live (planned):** https://garagepilot.craftlayer.store · **Status:** MVP, demo data, simulated messaging and payments.
 
-**Tagline:** Digital job cards, WhatsApp approvals, and service reminders that bring every car back.
+**Tagline:** Digital job cards, line-by-line approvals, and service reminders that bring cars back.
 
-GaragePilot runs the service desk of independent car and bike garages, car wash and detailing studios in India. Every vehicle gets a digital job card with photo and video inspection. The customer scans a QR on the job card (or taps a WhatsApp link) to see live repair status and approve estimates. GST invoices, parts stock and mechanic tasks sit in the same app. Service-due reminders based on kilometres and date bring the vehicle back, and repeat visits are where the money is.
+GaragePilot runs the service desk of independent car and bike garages, car wash and detailing studios in India. Every vehicle gets a digital job card with photo inspection. The customer scans a QR on the job card (or opens the link the garage shares) to see live repair status and approve estimates. Bills with or without GST, parts stock and mechanic tasks sit in the same app. Service-due reminders based on kilometres and date bring the vehicle back, and repeat visits are where the money is.
 
 ## Who it is for (ICP)
 
@@ -20,9 +20,9 @@ Tier 1 suburbs and Tier 2 cities first (Pune, Ahmedabad, Jaipur, Lucknow, Chandi
 
 1. **Digital job card with photo/video inspection** — capture odometer, fuel, dents and scratches at check-in. Moves: retention (trust) and revenue (fewer disputes).
 2. **QR job card + live status** — customer scans or taps the link to see "Inspection, Waiting approval, In repair, Washing, Ready". Moves: retention.
-3. **Estimate approval on WhatsApp** — line items with photos; customer approves or rejects each item. Moves: revenue (ARPU per job).
-4. **GST invoices with UPI payment link** — parts at 18% GST, labour as a service line. Moves: revenue.
-5. **Service-due reminders by km and date** — predicts next due date from average daily km; WhatsApp reminder with booking link. Moves: retention (repeat revenue).
+3. **Estimate approval from a link** — the customer approves or rejects each item, for the exact amount on the screen. Moves: revenue (ARPU per job).
+4. **Bills with UPI payment link** — a tax invoice (parts with HSN, labour as a service line) when the garage has a GSTIN, a plain bill with no GST when it does not. Moves: revenue.
+5. **Service-due reminders by km and date** — predicts next due date from average daily km; prepares a reminder with a booking link. Bikes get a shorter interval than cars. Moves: retention (repeat revenue).
 6. **Parts inventory** — stock, reorder level, purchase entries, part-wise margin. Moves: revenue.
 7. **Mechanic task tracking** — jobs per mechanic, time on job, incentive sheet. Moves: activation.
 
@@ -30,7 +30,13 @@ P1: car wash subscriptions, insurance claim tracker, online booking, loyalty.
 
 ## Status
 
-MVP with a seeded fictional demo garage ("Sahyadri Motor Works (Demo)", Pune). WhatsApp/SMS go to a simulated outbox, payments are UPI intent links plus staff-confirmed cash/UPI entries. No real API keys or third-party calls.
+MVP with a seeded fictional demo garage ("Sahyadri Motor Works (Demo)", Pune). No real API keys or third-party calls.
+
+What is simulated:
+
+- **Messages.** Every WhatsApp message (check-in, estimate, status, bill, reminder, offer) is only prepared and listed in the outbox. Nothing is sent. Staff can open the `wa.me` link and send one by hand.
+- **Sign-in codes.** No SMS is sent. The code is shown on screen for the staff of the demo garage only, so staff of any other garage cannot sign in until an SMS service is connected.
+- **Payments.** There is no payment gateway. The UPI link opens the customer's own UPI app, and a payment counts only when staff record it.
 
 ## How to run
 
@@ -94,17 +100,17 @@ PGlite is dev/test only: `next.config.ts` swaps `src/server/db/pglite.ts` for a 
 | 2 | `/login` | Pick **Imran Shaikh (advisor)**. The OTP is shown on screen, labelled demo. |
 | 3 | `/app` | Workshop board: jobs by stage and the bay board (live, polls every few seconds). |
 | 4 | `/app/check-in` | Check a vehicle in: reg no., odometer, fuel, complaints, checklist, photos, consent (two unticked boxes). |
-| 5 | `/app/jobs/<id>` | Add parts from stock and labour, assign bay and mechanic, add tasks, then "Send estimate on WhatsApp". |
-| 6 | `/app/outbox` | The simulated WhatsApp message with the status link (and a `wa.me` link to send by hand). |
-| 7 | `/j/<token>` | Customer page (also the job card QR): live status, approve or decline each line, consent opt-out, UPI pay. |
-| 8 | `/app/jobs/<id>` | Move to In repair, Ready; create the GST invoice (stock is deducted), record cash/UPI, deliver. Next service due is set. |
-| 9 | `/app/jobs/<id>/print`, `/app/jobs/<id>/invoice` | Printable job card with QR and printable GST invoice (HSN/SAC, CGST/SGST, UPI QR). |
-| 10 | `/app/reminders` | Due-for-service list (date or km); "Send due reminders now"; booking requests. |
+| 5 | `/app/jobs/<id>` | Add parts from stock and labour, assign bay and mechanic, add tasks. New lines are marked "Not shared yet"; press "Share estimate with customer" to show them on the customer page. |
+| 6 | `/app/outbox` | The prepared message with the status link: simulated, not sent (a `wa.me` link lets you send it by hand). |
+| 7 | `/j/<token>` | Customer page (also the job card QR): live status, approve or decline each shared line, consent opt-out, UPI pay. If the garage changed a line in the meantime, the decision is refused and the new list is shown. |
+| 8 | `/app/jobs/<id>` | Move to In repair, Ready; create the bill (stock is deducted), record cash/UPI, deliver. Next service due is set. If nothing was approved, write a reason and press "Hand over without a bill". A ₹0 bill needs no payment. |
+| 9 | `/app/jobs/<id>/print`, `/app/jobs/<id>/invoice` | Printable job card with QR (owner and advisor only) and printable bill: a tax invoice with HSN/SAC and CGST/SGST when a GSTIN is saved, otherwise a plain bill without GST. |
+| 10 | `/app/reminders` | Due-for-service list (date or km); "Prepare due reminders" (simulated, not sent; customers without consent are listed as blocked); booking requests. |
 | 11 | `/b/demo-sahyadri-motors` | Public counter-QR booking page (captures phone with consent). |
-| 12 | `/login` as **Sandeep Kulkarni (owner)** then `/owner` | Revenue, average repair order, parts margin, collections, jobs by stage, due list, follow-up results, send an offer. |
-| 13 | `/owner/settings`, `/owner/qr` | Garage details, GSTIN, UPI ID, service interval, bays; printable QR sheet. |
+| 12 | `/login` as **Sandeep Kulkarni (owner)** then `/owner` | Revenue, average repair order, parts margin, collections, jobs by stage, due list, follow-up results, prepare an offer. |
+| 13 | `/owner/settings`, `/owner/qr` | Garage details, GSTIN, UPI ID, car service interval, bays; printable QR sheet. |
 
-Mechanics (Ravi, Arjun, Mahesh) see only their own jobs and tasks.
+Mechanics (Ravi, Arjun, Mahesh) see only their own jobs and tasks. The server leaves out the customer's phone number and link, cost prices, margins, the bill, payments and messages for them.
 
 ## Features built vs planned
 
@@ -113,15 +119,15 @@ Mechanics (Ravi, Arjun, Mahesh) see only their own jobs and tasks.
 | Vehicle and customer records with history | Built (customer CRM keyed by phone, vehicles, odometer history). Excel/Vyapar import: planned |
 | Digital job card: complaints, odometer, fuel, checklist, photos | Built (photos stored on local disk in dev). Video: planned |
 | QR job card and live status link | Built (QR on printed job card, status page polls) |
-| Estimate with line-item approval | Built (public page; message to simulated WhatsApp outbox). Photos per line: planned |
-| GST invoice, UPI link, cash entry | Built (HSN for parts, SAC 998714 for labour, CGST/SGST, round-off, printable). Credit (udhaar) ledger: partial (partial payments and balance tracked) |
-| Service-due engine and reminders with booking link | Built (date or km, avg daily km, 15-day/3-day/overdue steps, booking page) |
+| Estimate with line-item approval | Built (public page shows only shared lines; a decision counts only for the amount on the screen; message prepared in the outbox, not sent). Photos per line, approval taken by phone, history of decisions: planned |
+| Bill or GST invoice, UPI link, cash entry | Built (with a GSTIN: HSN for parts, SAC 998714 for labour, CGST/SGST; without: plain bill, no GST; round-off, printable). Credit (udhaar) ledger: partial (partial payments and balance tracked) |
+| Service-due engine and reminders with booking link | Built (date or km, avg daily km, 15-day/3-day/overdue steps, booking page). Cars use the garage's interval; bikes use 3,000 km or 3 months, or the garage's if shorter. Staff press a button to prepare the reminders. Automatic runs and real sending: planned |
 | Parts inventory: stock, purchase entry, reorder alert | Built (stock deducted on invoice, part-wise margin) |
 | Mechanic assignment and status updates | Built (bay board, tasks, mechanic-limited moves) |
 | Owner dashboard | Built (jobs by stage, revenue, ARO, parts margin, collections, due list, follow-up results) |
 | P1: wash subscriptions, insurance tracker, review funnel, OCR, languages | Planned |
 
-Security notes: phone + OTP sign-in with an httpOnly HMAC-signed session cookie; roles checked on the server for every staff action; every query filters by `org_id`; public endpoints are rate-limited; job links use 128-bit random tokens; totals are computed on the server; consent is recorded per purpose with notice version, time and channel.
+Security notes: phone + OTP sign-in with an httpOnly HMAC-signed session cookie; roles checked on the server for every staff action; every query filters by `org_id`; public endpoints are rate-limited; job links use 128-bit random tokens; totals are computed on the server; consent is recorded per purpose with notice version, time and channel; a phone number typed on the booking page never changes the name or consent already saved for it; changes to a job, bill, payment, stock or reminder lock the row and check again inside one transaction.
 
 ## Pricing (summary)
 

@@ -5,7 +5,7 @@ Brief for AI agents and new contributors working on GaragePilot. Read this first
 ## Context in five lines
 
 - GaragePilot is CraftLayer's vertical SaaS for independent car and bike garages, car wash and detailing studios in India.
-- Wedge: a digital job card with photo/video inspection and a QR (or WhatsApp link) that shows live repair status; estimates are approved on WhatsApp.
+- Wedge: a digital job card with photo/video inspection and a QR (or WhatsApp link) that shows live repair status; estimates are approved line by line on that page.
 - The money engine is service-due reminders by kilometres and date: they turn one-time walk-ins into repeat customers.
 - The buyer is the garage owner (often the head mechanic). Staff are service advisors and mechanics. End customers are vehicle owners (and sometimes fleets and insurers).
 - Most vehicle owners leave authorised dealers after warranty; independent garages win that business on price but lose it on trust. GaragePilot sells trust (photos, approvals, invoices) and recall (reminders).
@@ -30,7 +30,7 @@ Brief for AI agents and new contributors working on GaragePilot. Read this first
 | Bay | A workspace for one vehicle |
 | Estimate | Proposed parts and labour; each line can be approved or declined |
 | Declined work | Lines the customer rejected; a follow-up opportunity |
-| Service due | Next service predicted from date and kilometres (for example 10,000 km or 12 months) |
+| Service due | Next service predicted from date and kilometres (cars: the garage setting, for example 10,000 km or 12 months; bikes: 3,000 km or 3 months at most) |
 | Avg daily km | Kilometres per day estimated from odometer readings across visits |
 | Cashless claim | Insurance repair where the insurer pays the garage directly after surveyor approval; only at the insurer's network garages |
 | Surveyor | Insurer's assessor who approves the damage estimate |
@@ -62,7 +62,7 @@ GaragePilot-specific modules: job card and DVI, estimate approval, parts invento
 | Line-item approval with photos, not a single "approve all" | Raises approved estimate value and reduces disputes |
 | Service-due reminders billed with a bundle, then credits | Reminders may be classed as marketing templates; cost must be visible |
 | No marketplace or lead selling to garages in MVP | Avoid the GoMechanic channel-conflict model; we sell software to the garage |
-| GST invoice with HSN for parts and SAC for labour | Owners need clean invoices after the September 2025 GST change |
+| GST invoice with HSN for parts and SAC for labour, only when the garage has a GSTIN; otherwise a plain bill with no GST | Owners need clean invoices after the September 2025 GST change, and an unregistered garage may not charge GST |
 
 ## Open questions
 
@@ -96,6 +96,15 @@ GaragePilot-specific modules: job card and DVI, estimate approval, parts invento
 - Times are UTC `timestamptz`; display with the `*IST` helpers in `src/domain/time.ts`.
 - Customers are keyed by E.164 phone per org. Consent changes go through `applyConsent`, which writes `consent_records` rows. Service messages need service-updates consent; marketing needs marketing consent (`maySend`).
 - Messaging goes through `sendToCustomer` and the simulated adapter (outbox table). Add real providers as adapters; never call third parties from the store.
+- Messages are simulated. No text may say that a message was or will be sent: write "prepared" and "simulated, not sent". A reminder step counts as prepared only when an outbox row that was not blocked proves it (`reminderLog`); `service_dues.reminders_sent` alone is not proof.
+- Estimate lines start as `draft`. Only `sendEstimate` turns them into `proposed`, and the customer sees only lines that `sharedLines` returns. `decideLine` takes `seen` (description, qty, GST rate, total from the customer's screen) and answers 409 when the line is different now.
+- What a mechanic may not see is left out in the store (`getJob`, `listParts`, `listMovements`), not hidden on the screen.
+- GST: decide with `isGstRegistered(org.gstin)`, title the paper with `billTitle(isTaxInvoice(...))`. Never print a GST amount, a GST rate or "Tax invoice" without a valid GSTIN.
+- Read, decide and write in one transaction. Lock the parent first (`lockJob` for anything on a job, `.for("no key update")` on `orgs` for numbers) and repeat the check after the lock.
+- A job closes through `moveStage` (bill settled, ₹0 included) or `handOverWithoutBill` (no approved lines, with a reason saved in the notes).
+- Postgres reads outside a transaction may come from the Hyperdrive cache. Read in a transaction when someone acts on the result (public job page, sign-in codes).
+- Rate limits use `clientIp`: `cf-connecting-ip` first, `x-forwarded-for` only for local runs.
+- Store tests build their data with `src/server/test-garage.ts` (`makeGarage`, `makeJob`, `decideAsShown`).
 - Job stage changes go through `assertTransition`; add stages there first, with tests.
 - Schema changes: edit `schema.ts`, run `pnpm db:generate`, commit the SQL.
 - Workers: no filesystem writes or long-lived timers at runtime. Photos go to the `UPLOADS` R2 binding under `garagepilot/` (`src/server/media.ts`); never import PGlite outside `src/server/db/pglite.ts`.
