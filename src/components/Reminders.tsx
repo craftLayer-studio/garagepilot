@@ -45,16 +45,16 @@ export function Reminders() {
         <VStack gap={1}>
           <Heading level={1}>Service-due reminders</Heading>
           <Text color="secondary">
-            Next service is due by date or km, whichever comes first, using each vehicle&apos;s average daily km. Reminders go 15 days and 3 days before, and once when overdue.
+            Next service is due by date or km, whichever comes first, using each vehicle&apos;s average daily km. Press the button to prepare the reminders that are due: 15 days before, 3 days before, and once when overdue. WhatsApp is simulated, so nothing is sent.
           </Text>
         </VStack>
         <Button
-          label="Send due reminders now"
+          label="Prepare due reminders"
           variant="primary"
           clickAction={() =>
             run(async () => {
               const r = await post<{ sent: number; blocked: number }>("/api/reminders");
-              setResult(`${r.sent} reminder(s) sent to the outbox, ${r.blocked} skipped (no service-updates consent).`);
+              setResult(`${r.sent} reminder(s) prepared in the outbox (simulated, not sent). ${r.blocked} blocked: no service-updates consent.`);
             })
           }
         />
@@ -71,7 +71,7 @@ export function Reminders() {
           { key: "due", header: "Due", renderCell: (d) => <VStack gap={0.5}><Text>{formatDateIST(d.dueAt)}</Text><Text type="supporting" color="secondary">or {d.dueKm.toLocaleString("en-IN")} km · by {d.basis}</Text></VStack> },
           { key: "km", header: "Est. km now", align: "end", renderCell: (d) => <Text hasTabularNumbers>{d.projectedKm?.toLocaleString("en-IN") ?? "–"}</Text> },
           { key: "state", header: "State", renderCell: (d) => (d.status === "booked" ? <Badge variant="success" label="Booked" /> : <Badge variant={DUE_BADGE[d.state].variant} label={DUE_BADGE[d.state].label} />) },
-          { key: "sent", header: "Reminders", renderCell: (d) => <Text type="supporting">{(d.remindersSent as string[]).join(", ") || "none"}{d.consentService ? "" : " · no consent"}</Text> },
+          { key: "sent", header: "Prepared", renderCell: (d) => <Text type="supporting">{d.remindersSent.join(", ") || "none"}{d.consentService ? "" : " · no consent"}</Text> },
         ]}
       />
       <VStack gap={2}>

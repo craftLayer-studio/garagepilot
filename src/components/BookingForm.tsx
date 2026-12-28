@@ -12,7 +12,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { CONSENT_NOTICE_VERSION, CONSENT_TEXT } from "@/domain";
+import { CONSENT_NOTICE_VERSION, CONSENT_TEXT, formatPhone } from "@/domain";
 import { post } from "@/lib/client";
 import { DemoBadge, ErrorBanner } from "./common";
 
@@ -80,7 +80,7 @@ export function BookingForm({ garage, dueId, campaignToken }: { garage: Garage; 
               <Banner
                 status="success"
                 title="Request received"
-                description="The garage will confirm your slot on WhatsApp (simulated in this demo). No app needed."
+                description={`The garage sees your request and checks the date. ${garage.phone ? `To be sure of the slot, call ${formatPhone(garage.phone)}. ` : ""}If this number is already saved at the garage, its name and message choices stay as they are.`}
               />
             ) : (
               <FormLayout>

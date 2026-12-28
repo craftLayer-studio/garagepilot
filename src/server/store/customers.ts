@@ -69,6 +69,29 @@ export async function upsertCustomer(
   return created;
 }
 
+/**
+ * Customer for a public form. A new phone becomes a new customer with the typed name and consent. A phone
+ * that is already saved proves nothing about who typed it, so its name and consent stay as they are.
+ */
+export async function addPublicCustomer(
+  tx: Tx,
+  orgId: string,
+  input: { phone: string; name: string; consent: ConsentInput },
+  channel: ConsentChannel,
+): Promise<{ id: string }> {
+  const [created] = await tx
+    .insert(customers)
+    .values({ id: newId(), orgId, phone: input.phone, name: input.name || "Customer" })
+    .onConflictDoNothing({ target: [customers.orgId, customers.phone] })
+    .returning({ id: customers.id });
+  if (created) {
+    await applyConsent(tx, orgId, created.id, input.consent, channel);
+    return created;
+  }
+  const [saved] = await tx.select({ id: customers.id }).from(customers).where(and(eq(customers.orgId, orgId), eq(customers.phone, input.phone)));
+  return saved;
+}
+
 /** Customer CRM list with vehicles and consent. */
 export async function listCustomers(db: DB, ctx: StaffCtx) {
   const rows = await db.select().from(customers).where(eq(customers.orgId, ctx.orgId)).orderBy(desc(customers.createdAt));
