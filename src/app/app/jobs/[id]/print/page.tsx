@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Print job card" };
 const LABEL: Record<string, string> = { ok: "OK", attention: "Needs attention", urgent: "Urgent", na: "Not checked" };
 
 export default async function PrintJobCard({ params }: { params: Promise<{ id: string }> }) {
-  const { db, ctx } = await pageStaff();
+  const { db, ctx } = await pageStaff(["owner", "advisor"]); // shows the phone number and the customer link
   const [job] = await db.select().from(jobCards).where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, (await params).id)));
   if (!job) notFound();
   const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));

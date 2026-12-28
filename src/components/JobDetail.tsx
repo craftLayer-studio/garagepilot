@@ -65,6 +65,7 @@ export function JobDetail({ id }: { id: string }) {
   const [payRef, setPayRef] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);
   const [notes, setNotes] = useState<string | null>(null);
+  const [closeReason, setCloseReason] = useState("");
 
   if (!data) return <ErrorBanner error={error} />;
   const { job, vehicle, customer, lines, invoice } = data;
@@ -73,7 +74,6 @@ export function JobDetail({ id }: { id: string }) {
   const closed = stage === "delivered";
   const mechanics = data.team.filter((t) => t.role === "mechanic");
   const summary = summarizeEstimate(lines.map((l) => ({ ...l, status: l.status as LineStatus })));
-  const proposedCount = lines.filter((l) => l.status === "proposed").length;
   const due = invoice ? invoice.grandTotal - invoice.paid : 0;
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -101,9 +101,9 @@ export function JobDetail({ id }: { id: string }) {
           </Text>
         </VStack>
         <HStack gap={2} wrap="wrap" className="gp-noprint">
-          <Button label="Print job card" href={`/app/jobs/${job.id}/print`} />
-          <Button label="Customer status page" href={data.statusUrl} target="_blank" rel="noopener" />
-          {invoice ? <Button label="Invoice" href={`/app/jobs/${job.id}/invoice`} /> : null}
+          {desk ? <Button label="Print job card" href={`/app/jobs/${job.id}/print`} /> : null}
+          {data.statusUrl ? <Button label="Customer status page" href={data.statusUrl} target="_blank" rel="noopener" /> : null}
+          {invoice ? <Button label="Bill" href={`/app/jobs/${job.id}/invoice`} /> : null}
         </HStack>
       </HStack>
       <ErrorBanner error={err ?? error} />
@@ -128,15 +128,18 @@ export function JobDetail({ id }: { id: string }) {
         <MetadataList title={<Heading level={2}>Customer and vehicle</Heading>}>
           <MetadataListItem label="Customer">
             <Text>
-              {customer.name} · {formatPhone(customer.phone)}
+              {customer.name}
+              {customer.phone ? ` · ${formatPhone(customer.phone)}` : ""}
             </Text>
           </MetadataListItem>
-          <MetadataListItem label="Consent">
-            <HStack gap={1}>
-              <Badge variant={customer.consentService ? "success" : "neutral"} label={customer.consentService ? "Updates: yes" : "Updates: no"} />
-              <Badge variant={customer.consentMarketing ? "success" : "neutral"} label={customer.consentMarketing ? "Offers: yes" : "Offers: no"} />
-            </HStack>
-          </MetadataListItem>
+          {desk ? (
+            <MetadataListItem label="Consent">
+              <HStack gap={1}>
+                <Badge variant={customer.consentService ? "success" : "neutral"} label={customer.consentService ? "Updates: yes" : "Updates: no"} />
+                <Badge variant={customer.consentMarketing ? "success" : "neutral"} label={customer.consentMarketing ? "Offers: yes" : "Offers: no"} />
+              </HStack>
+            </MetadataListItem>
+          ) : null}
           <MetadataListItem label="Odometer">
             <Text>{job.odometerKm.toLocaleString("en-IN")} km</Text>
           </MetadataListItem>
@@ -254,6 +257,7 @@ export function JobDetail({ id }: { id: string }) {
             <Heading level={2}>Estimate</Heading>
             <Text color="secondary">
               Approved {formatINR(summary.totalApproved)} · declined {formatINR(summary.totalDeclined)} · waiting {summary.proposed}
+              {summary.draft ? ` · not shared ${summary.draft}` : ""}
             </Text>
           </HStack>
           <Table
@@ -266,7 +270,9 @@ export function JobDetail({ id }: { id: string }) {
               { key: "code", header: "HSN/SAC", renderCell: (l) => <Text type="supporting">{l.code}</Text> },
               { key: "qty", header: "Qty", align: "end", renderCell: (l) => <Text hasTabularNumbers>{formatQty(l.qty)}</Text> },
               { key: "unitPrice", header: "Rate", align: "end", renderCell: (l) => <Text hasTabularNumbers>{formatINR(l.unitPrice)}</Text> },
-              { key: "gst", header: "GST", align: "end", renderCell: (l) => <Text hasTabularNumbers>{l.gstRate}%</Text> },
+              ...(data.gstRegistered
+                ? [{ key: "gst", header: "GST", align: "end" as const, renderCell: (l: (typeof lines)[number]) => <Text hasTabularNumbers>{l.gstRate}%</Text> }]
+                : []),
               { key: "total", header: "Total", align: "end", renderCell: (l) => <Text hasTabularNumbers weight="semibold">{formatINR(lineGross(l))}</Text> },
               ...(desk
                 ? [
@@ -275,7 +281,7 @@ export function JobDetail({ id }: { id: string }) {
                       header: "Margin",
                       align: "end" as const,
                       renderCell: (l: (typeof lines)[number]) =>
-                        l.kind === "part" ? <Text type="supporting">{formatINR(lineAmount(l.unitPrice - l.unitCost, l.qty))}</Text> : null,
+                        l.kind === "part" && l.unitCost !== undefined ? <Text type="supporting">{formatINR(lineAmount(l.unitPrice - l.unitCost, l.qty))}</Text> : null,
                     },
                   ]
                 : []),
@@ -321,21 +327,20 @@ export function JobDetail({ id }: { id: string }) {
               <HStack gap={2} wrap="wrap">
                 <Button
                   label="Add labour"
-                  isDisabled={!labourDesc || !labourPrice}
+                  isDisabled={!labourDesc || labourPrice === null}
                   clickAction={() => run(async () => { await post(`/api/jobs/${job.id}/lines`, { kind: "labour", description: labourDesc, unitPrice: labourPrice, qty: 1 }); setLabourDesc(""); setLabourPrice(null); })}
                 />
                 <Button
-                  label={`Send estimate on WhatsApp${proposedCount ? ` (${proposedCount} new)` : ""}`}
+                  label={summary.draft || !summary.proposed ? `Share estimate with customer${summary.draft ? ` (${summary.draft} new)` : ""}` : "Share estimate again"}
                   variant="primary"
-                  isDisabled={proposedCount === 0}
+                  isDisabled={summary.draft + summary.proposed === 0}
                   clickAction={() => run(() => post(`/api/jobs/${job.id}/estimate`))}
                 />
               </HStack>
-              {job.estimateSentAt ? (
-                <Text type="supporting" color="secondary">
-                  Estimate last sent {formatDateTimeIST(job.estimateSentAt)}. The customer approves or declines each line on the status page.
-                </Text>
-              ) : null}
+              <Text type="supporting" color="secondary">
+                The customer sees only lines you shared, and approves or declines each one on the status page. Sharing also prepares a WhatsApp message (simulated, not sent).
+                {job.estimateSentAt ? ` Last shared ${formatDateTimeIST(job.estimateSentAt)}.` : ""}
+              </Text>
             </VStack>
           ) : null}
         </VStack>
@@ -382,22 +387,39 @@ export function JobDetail({ id }: { id: string }) {
       {desk ? (
         <VStack gap={0}>
           <VStack gap={3}>
-            <Heading level={2}>Invoice and payment</Heading>
-            {!invoice ? (
+            <Heading level={2}>Bill and payment</Heading>
+            {!invoice && closed ? (
+              <Text color="secondary">Handed over without a bill.</Text>
+            ) : !invoice && summary.approved === 0 ? (
+              <VStack gap={2}>
+                <Text color="secondary">
+                  Nothing is approved, so there is nothing to bill yet. If the customer takes the vehicle without work, write the reason and hand it over. This closes the job card.
+                </Text>
+                <TextInput label="Reason" value={closeReason} onChange={setCloseReason} placeholder="Customer declined all work" />
+                <HStack gap={2}>
+                  <Button
+                    label="Hand over without a bill"
+                    isDisabled={!closeReason.trim()}
+                    clickAction={() => run(async () => { await post(`/api/jobs/${job.id}/close`, { reason: closeReason }); setCloseReason(""); })}
+                  />
+                </HStack>
+              </VStack>
+            ) : !invoice ? (
               <VStack gap={2}>
                 <Text color="secondary">
                   {summary.allDecided
-                    ? `Ready to invoice ${summary.approved} approved line(s). Part stock is deducted when the invoice is created.`
-                    : "Create the invoice once the customer has decided on every line."}
+                    ? `Ready to bill ${summary.approved} approved line(s). Part stock is deducted when the bill is created.`
+                    : "Create the bill once every line is shared and the customer has decided on it."}
+                  {data.gstRegistered ? "" : " No GST is added, because no GSTIN is saved in Settings."}
                 </Text>
                 <HStack gap={2}>
-                  <Button label="Create GST invoice" variant="primary" isDisabled={!summary.allDecided || summary.approved === 0} clickAction={() => run(() => post(`/api/jobs/${job.id}/invoice`))} />
+                  <Button label={data.gstRegistered ? "Create tax invoice" : "Create bill"} variant="primary" isDisabled={!summary.allDecided} clickAction={() => run(() => post(`/api/jobs/${job.id}/invoice`))} />
                 </HStack>
               </VStack>
             ) : (
               <VStack gap={3}>
                 <MetadataList columns="multi">
-                  <MetadataListItem label="Invoice">
+                  <MetadataListItem label="Bill">
                     <Link href={`/app/jobs/${job.id}/invoice`}>{invoice.number}</Link>
                   </MetadataListItem>
                   <MetadataListItem label="Total">
@@ -438,7 +460,7 @@ export function JobDetail({ id }: { id: string }) {
                     </Text>
                   </VStack>
                 ) : (
-                  <Badge variant="success" label="Paid in full" />
+                  <Badge variant="success" label={invoice.grandTotal === 0 ? "Nothing to pay" : "Paid in full"} />
                 )}
               </VStack>
             )}
@@ -450,13 +472,13 @@ export function JobDetail({ id }: { id: string }) {
         <VStack gap={0}>
           <VStack gap={2}>
             <Divider />
-            <Heading level={2}>Messages to customer (simulated WhatsApp)</Heading>
+            <Heading level={2}>Messages prepared for the customer (simulated, not sent)</Heading>
             <List hasDividers density="compact">
               {data.messages.map((m) => (
                 <ListItem
                   key={m.id}
                   label={m.body}
-                  description={`${m.template} · ${formatDateTimeIST(new Date(m.createdAt))}${m.status === "blocked_no_consent" ? " · not sent: no consent" : ""}`}
+                  description={`${m.template} · ${formatDateTimeIST(new Date(m.createdAt))}${m.status === "blocked_no_consent" ? " · blocked: no consent" : ""}`}
                 />
               ))}
             </List>

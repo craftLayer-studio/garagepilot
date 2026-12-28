@@ -8,9 +8,15 @@ import { validatePartInput } from "./estimate";
 import { newId } from "./ids";
 import { requireRole } from "./jobs";
 
+/** Parts with stock. Cost and margin are for the owner and advisor only. */
 export async function listParts(db: DB, ctx: StaffCtx) {
   const rows = await db.select().from(parts).where(eq(parts.orgId, ctx.orgId)).orderBy(asc(parts.name));
-  return rows.map((p) => ({ ...p, low: isLowStock(p.stock, p.reorderLevel), marginPct: marginPercent(p.sellPrice, p.unitCost) }));
+  const desk = DESK.includes(ctx.role);
+  return rows.map(({ unitCost, ...p }) => ({
+    ...p,
+    low: isLowStock(p.stock, p.reorderLevel),
+    ...(desk ? { unitCost, marginPct: marginPercent(p.sellPrice, unitCost) } : {}),
+  }));
 }
 
 export interface PartInput {
@@ -42,7 +48,7 @@ export async function recordPurchase(
 ) {
   requireRole(ctx, DESK);
   return db.transaction(async (tx) => {
-    const [p] = await tx.select().from(parts).where(and(eq(parts.orgId, ctx.orgId), eq(parts.id, input.partId)));
+    const [p] = await tx.select().from(parts).where(and(eq(parts.orgId, ctx.orgId), eq(parts.id, input.partId))).for("update");
     if (!p) throw notFound("Part");
     await tx.insert(stockMovements).values({
       id: newId(),
@@ -66,7 +72,6 @@ export async function listMovements(db: DB, ctx: StaffCtx, limit = 30) {
       id: stockMovements.id,
       kind: stockMovements.kind,
       qty: stockMovements.qty,
-      unitCost: stockMovements.unitCost,
       supplier: stockMovements.supplier,
       reference: stockMovements.reference,
       createdAt: stockMovements.createdAt,

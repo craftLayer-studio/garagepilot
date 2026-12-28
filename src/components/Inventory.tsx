@@ -19,6 +19,7 @@ import type { listMovements, listParts } from "@/server/store";
 import { ErrorBanner } from "./common";
 
 type Data = { parts: Awaited<ReturnType<typeof listParts>>; movements: Awaited<ReturnType<typeof listMovements>> };
+type Part = Data["parts"][number];
 
 export function Inventory({ canEdit }: { canEdit: boolean }) {
   const { data, error, refresh } = useLive<Data>("/api/parts", 10000);
@@ -64,9 +65,9 @@ export function Inventory({ canEdit }: { canEdit: boolean }) {
           { key: "hsn", header: "HSN", renderCell: (p) => <Text type="supporting">{p.hsn} · {p.gstRate}%</Text> },
           { key: "stock", header: "Stock", align: "end", renderCell: (p) => <Text hasTabularNumbers>{formatQty(p.stock)} {p.unit}</Text> },
           { key: "reorder", header: "Reorder at", align: "end", renderCell: (p) => <Text hasTabularNumbers>{formatQty(p.reorderLevel)}</Text> },
-          { key: "cost", header: "Cost", align: "end", renderCell: (p) => <Text hasTabularNumbers>{formatINR(p.unitCost)}</Text> },
+          ...(canEdit ? [{ key: "cost", header: "Cost", align: "end" as const, renderCell: (p: Part) => <Text hasTabularNumbers>{formatINR(p.unitCost ?? 0)}</Text> }] : []),
           { key: "sell", header: "Price", align: "end", renderCell: (p) => <Text hasTabularNumbers>{formatINR(p.sellPrice)}</Text> },
-          { key: "margin", header: "Margin", align: "end", renderCell: (p) => <Text hasTabularNumbers>{p.marginPct}%</Text> },
+          ...(canEdit ? [{ key: "margin", header: "Margin", align: "end" as const, renderCell: (p: Part) => <Text hasTabularNumbers>{p.marginPct}%</Text> }] : []),
           { key: "low", header: "", renderCell: (p) => (p.low ? <Badge variant="warning" label="Reorder" /> : null) },
         ]}
       />

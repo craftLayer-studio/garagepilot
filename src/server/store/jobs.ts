@@ -2,19 +2,24 @@ import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import {
   assertTransition,
   averageDailyKm,
+  chargedGstRate,
   DEFAULT_DAILY_KM,
   emptyChecklist,
+  formatDateIST,
+  formatDateTimeIST,
   formatRegNo,
   InvalidTransitionError,
+  isGstRegistered,
   jobNumber,
   nextServiceDue,
+  serviceInterval,
   STAGE_LABELS,
   type Checklist,
   type FuelLevel,
   type JobStage,
   type VehicleKind,
 } from "@/domain";
-import type { DB } from "../db/client";
+import type { DB, Tx } from "../db/client";
 import {
   bays,
   customers,
@@ -66,6 +71,8 @@ export async function checkIn(db: DB, ctx: StaffCtx, input: CheckInInput) {
   requireRole(ctx, DESK);
   const now = input.now ?? Date.now();
   return db.transaction(async (tx) => {
+    // One check-in at a time per garage: job numbers stay unique and a vehicle cannot get two open jobs.
+    const [org] = await tx.select().from(orgs).where(eq(orgs.id, ctx.orgId)).for("no key update");
     const customer = await upsertCustomer(tx, ctx.orgId, { phone: input.phone, name: input.name });
     await applyConsent(tx, ctx.orgId, customer.id, input.consent, "staff_app");
 
@@ -126,7 +133,6 @@ export async function checkIn(db: DB, ctx: StaffCtx, input: CheckInInput) {
       })
       .where(eq(vehicles.id, vehicle.id));
 
-    const [org] = await tx.select().from(orgs).where(eq(orgs.id, ctx.orgId));
     const seq = org.jobSeq + 1;
     await tx.update(orgs).set({ jobSeq: seq }).where(eq(orgs.id, ctx.orgId));
 
@@ -168,7 +174,6 @@ export async function listBoard(db: DB, ctx: StaffCtx) {
     .select({
       id: jobCards.id,
       number: jobCards.number,
-      token: jobCards.token,
       stage: jobCards.stage,
       bayId: jobCards.bayId,
       mechanicId: jobCards.mechanicId,
@@ -216,16 +221,36 @@ export async function listBoard(db: DB, ctx: StaffCtx) {
   };
 }
 
-async function loadJob(db: DB, ctx: StaffCtx, jobId: string) {
-  const [job] = await db.select().from(jobCards).where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
-  if (!job) throw notFound("Job card");
+function assertMayOpen(ctx: StaffCtx, job: typeof jobCards.$inferSelect) {
   if (ctx.role === "mechanic" && job.mechanicId !== ctx.staffId) throw forbidden();
   return job;
 }
 
-/** Full job card for staff. */
+async function loadJob(db: DB, ctx: StaffCtx, jobId: string) {
+  const [job] = await db.select().from(jobCards).where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
+  if (!job) throw notFound("Job card");
+  return assertMayOpen(ctx, job);
+}
+
+/**
+ * Read a job and hold it until the transaction ends. Every change to a job, its lines or its bill takes
+ * this lock first and checks again after it, so two taps cannot both pass the check.
+ */
+export async function lockJob(tx: Tx, orgId: string, jobId: string) {
+  const [job] = await tx.select().from(jobCards).where(and(eq(jobCards.orgId, orgId), eq(jobCards.id, jobId))).for("update");
+  if (!job) throw notFound("Job card");
+  return job;
+}
+
+/**
+ * Full job card for staff. A mechanic gets the work only: no phone or consent, no costs, no bill or
+ * payments, no messages, and no customer link (it could be used to approve the estimate).
+ */
 export async function getJob(db: DB, ctx: StaffCtx, jobId: string) {
-  const job = await loadJob(db, ctx, jobId);
+  const { token, ...job } = await loadJob(db, ctx, jobId);
+  const desk = DESK.includes(ctx.role);
+  const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
+  const gstRegistered = isGstRegistered(org.gstin);
   const [vehicle] = await db.select().from(vehicles).where(eq(vehicles.id, job.vehicleId));
   const [customer] = await db.select().from(customers).where(eq(customers.id, job.customerId));
   const lines = await db
@@ -243,15 +268,17 @@ export async function getJob(db: DB, ctx: StaffCtx, jobId: string) {
     .from(tasks)
     .where(and(eq(tasks.orgId, ctx.orgId), eq(tasks.jobId, job.id)))
     .orderBy(asc(tasks.createdAt));
-  const [invoice] = await db.select().from(invoices).where(and(eq(invoices.orgId, ctx.orgId), eq(invoices.jobId, job.id)));
+  const [invoice] = desk ? await db.select().from(invoices).where(and(eq(invoices.orgId, ctx.orgId), eq(invoices.jobId, job.id))) : [];
   const pays = invoice
     ? await db.select().from(payments).where(and(eq(payments.orgId, ctx.orgId), eq(payments.invoiceId, invoice.id)))
     : [];
-  const messages = await db
-    .select()
-    .from(outbox)
-    .where(and(eq(outbox.orgId, ctx.orgId), eq(outbox.refId, job.id)))
-    .orderBy(desc(outbox.createdAt));
+  const messages = desk
+    ? await db
+        .select()
+        .from(outbox)
+        .where(and(eq(outbox.orgId, ctx.orgId), eq(outbox.refId, job.id)))
+        .orderBy(desc(outbox.createdAt))
+    : [];
   const team = await db
     .select({ id: staff.id, name: staff.name, role: staff.role })
     .from(staff)
@@ -268,10 +295,18 @@ export async function getJob(db: DB, ctx: StaffCtx, jobId: string) {
       estimateSentAt: job.estimateSentAt?.getTime() ?? null,
       deliveredAt: job.deliveredAt?.getTime() ?? null,
     },
-    statusUrl: statusLink(job.token),
+    gstRegistered,
+    statusUrl: desk ? statusLink(token) : null,
     vehicle,
-    customer,
-    lines,
+    customer: {
+      name: customer.name,
+      ...(desk ? { phone: customer.phone, consentService: customer.consentService, consentMarketing: customer.consentMarketing } : {}),
+    },
+    lines: lines.map(({ unitCost, ...l }) => ({
+      ...l,
+      gstRate: chargedGstRate(l.gstRate, gstRegistered),
+      ...(desk ? { unitCost } : {}),
+    })),
     photos: photos.map((p) => ({ id: p.id, caption: p.caption, url: `/api/media/${p.id}` })),
     tasks: taskRows,
     invoice: invoice ?? null,
@@ -289,77 +324,84 @@ export async function updateJob(
   jobId: string,
   patch: { checklist?: Checklist; notes?: string; complaints?: string[] },
 ) {
-  const job = await loadJob(db, ctx, jobId);
-  if (job.stage === "delivered") throw new StoreError(409, "Delivered job cards are closed");
-  await db
-    .update(jobCards)
-    .set({
-      ...(patch.checklist ? { checklist: patch.checklist } : {}),
-      ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
-      ...(patch.complaints ? { complaints: patch.complaints } : {}),
-    })
-    .where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
-  return { ok: true };
+  return db.transaction(async (tx) => {
+    const job = assertMayOpen(ctx, await lockJob(tx, ctx.orgId, jobId));
+    if (job.stage === "delivered") throw new StoreError(409, "Delivered job cards are closed");
+    await tx
+      .update(jobCards)
+      .set({
+        ...(patch.checklist ? { checklist: patch.checklist } : {}),
+        ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+        ...(patch.complaints ? { complaints: patch.complaints } : {}),
+      })
+      .where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
+    return { ok: true };
+  });
 }
 
 /** Assign a bay and/or mechanic. */
 export async function assignJob(db: DB, ctx: StaffCtx, jobId: string, input: { bayId?: string | null; mechanicId?: string | null }) {
   requireRole(ctx, DESK);
-  await loadJob(db, ctx, jobId);
-  if (input.bayId) {
-    const [b] = await db.select().from(bays).where(and(eq(bays.orgId, ctx.orgId), eq(bays.id, input.bayId)));
-    if (!b) throw notFound("Bay");
-    const [busy] = await db
-      .select({ id: jobCards.id, number: jobCards.number })
-      .from(jobCards)
-      .where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.bayId, input.bayId), ne(jobCards.stage, "delivered"), ne(jobCards.id, jobId)));
-    if (busy) throw new StoreError(409, `${b.name} is in use by ${busy.number}`);
-  }
-  if (input.mechanicId) {
-    const [m] = await db.select().from(staff).where(and(eq(staff.orgId, ctx.orgId), eq(staff.id, input.mechanicId)));
-    if (!m || m.role !== "mechanic") throw notFound("Mechanic");
-  }
-  await db
-    .update(jobCards)
-    .set({
-      ...(input.bayId !== undefined ? { bayId: input.bayId } : {}),
-      ...(input.mechanicId !== undefined ? { mechanicId: input.mechanicId } : {}),
-    })
-    .where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
-  return { ok: true };
+  return db.transaction(async (tx) => {
+    const job = await lockJob(tx, ctx.orgId, jobId);
+    if (job.stage === "delivered") throw new StoreError(409, "Delivered job cards are closed");
+    if (input.bayId) {
+      // The bay is locked too: two jobs cannot be put on it at the same moment.
+      const [b] = await tx.select().from(bays).where(and(eq(bays.orgId, ctx.orgId), eq(bays.id, input.bayId))).for("update");
+      if (!b) throw notFound("Bay");
+      const [busy] = await tx
+        .select({ id: jobCards.id, number: jobCards.number })
+        .from(jobCards)
+        .where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.bayId, input.bayId), ne(jobCards.stage, "delivered"), ne(jobCards.id, jobId)));
+      if (busy) throw new StoreError(409, `${b.name} is in use by ${busy.number}`);
+    }
+    if (input.mechanicId) {
+      const [m] = await tx.select().from(staff).where(and(eq(staff.orgId, ctx.orgId), eq(staff.id, input.mechanicId)));
+      if (!m || m.role !== "mechanic") throw notFound("Mechanic");
+    }
+    await tx
+      .update(jobCards)
+      .set({
+        ...(input.bayId !== undefined ? { bayId: input.bayId } : {}),
+        ...(input.mechanicId !== undefined ? { mechanicId: input.mechanicId } : {}),
+      })
+      .where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
+    return { ok: true };
+  });
 }
 
 const MECHANIC_MOVES: JobStage[] = ["in_repair", "washing", "ready"];
 
 /**
  * Move a job to another stage. Mechanics may only move their own jobs between repair, washing and ready.
- * Ready sends a "vehicle ready" message; delivery needs a fully paid invoice and books the next service due.
+ * Ready prepares a "vehicle ready" message; delivery needs a bill with nothing left to pay and books the next service due.
  */
 export async function moveStage(db: DB, ctx: StaffCtx, jobId: string, to: JobStage, now = Date.now()) {
-  const job = await loadJob(db, ctx, jobId);
-  const from = job.stage as JobStage;
-  try {
-    assertTransition(from, to);
-  } catch (e) {
-    if (e instanceof InvalidTransitionError) throw new StoreError(409, e.message);
-    throw e;
-  }
-  if (ctx.role === "mechanic" && !(MECHANIC_MOVES.includes(from) && MECHANIC_MOVES.includes(to))) throw forbidden();
-
   return db.transaction(async (tx) => {
+    const job = assertMayOpen(ctx, await lockJob(tx, ctx.orgId, jobId));
+    const from = job.stage as JobStage;
+    try {
+      assertTransition(from, to);
+    } catch (e) {
+      if (e instanceof InvalidTransitionError) throw new StoreError(409, e.message);
+      throw e;
+    }
+    if (ctx.role === "mechanic" && !(MECHANIC_MOVES.includes(from) && MECHANIC_MOVES.includes(to))) throw forbidden();
     const [org] = await tx.select().from(orgs).where(eq(orgs.id, ctx.orgId));
     const [vehicle] = await tx.select().from(vehicles).where(eq(vehicles.id, job.vehicleId));
     const vname = `${[vehicle.make, vehicle.model].filter(Boolean).join(" ")} ${formatRegNo(vehicle.regNo)}`;
+    let nextService = "";
     if (to === "delivered") {
       const [inv] = await tx.select().from(invoices).where(and(eq(invoices.orgId, ctx.orgId), eq(invoices.jobId, jobId)));
-      if (!inv) throw new StoreError(409, "Create the invoice before delivery");
-      if (inv.status !== "paid") throw new StoreError(409, "Record full payment before delivery");
+      if (!inv) throw new StoreError(409, "Create the bill before delivery, or hand over without a bill if nothing was approved");
+      if (inv.grandTotal > inv.paid) throw new StoreError(409, "Record full payment before delivery");
       const due = nextServiceDue({
         serviceAt: now,
         odometerKm: job.odometerKm,
-        interval: { km: org.serviceIntervalKm, months: org.serviceIntervalMonths },
+        interval: serviceInterval(vehicle.kind as VehicleKind, { km: org.serviceIntervalKm, months: org.serviceIntervalMonths }),
         avgDailyKm: vehicle.avgDailyKm ?? 30,
       });
+      nextService = `Next service is due by ${formatDateIST(due.dueAt)} or at ${due.dueKm.toLocaleString("en-IN")} km.`;
       await tx
         .update(serviceDues)
         .set({ status: "done" })
@@ -382,10 +424,10 @@ export async function moveStage(db: DB, ctx: StaffCtx, jobId: string, to: JobSta
     if (to === "ready" || to === "in_repair" || to === "delivered") {
       const body =
         to === "ready"
-          ? `${org.name}: your ${vname} is ready for pickup. Invoice and UPI payment link:`
+          ? `${org.name}: your ${vname} is ready for pickup. Status and bill:`
           : to === "in_repair"
             ? `${org.name}: work has started on your ${vname}. Status: ${STAGE_LABELS.in_repair}.`
-            : `${org.name}: thank you! ${vname} delivered. We will remind you when the next service is due.`;
+            : `${org.name}: thank you! ${vname} delivered. ${nextService}`;
       await sendToCustomer(tx, {
         orgId: ctx.orgId,
         customerId: job.customerId,
@@ -397,6 +439,52 @@ export async function moveStage(db: DB, ctx: StaffCtx, jobId: string, to: JobSta
       });
     }
     return { ok: true, stage: to };
+  });
+}
+
+/**
+ * Close a job that has nothing to bill: the customer approved nothing, or takes the vehicle without work.
+ * Works from any open stage, needs a reason, plans no next service and frees the bay and the vehicle.
+ */
+export async function handOverWithoutBill(db: DB, ctx: StaffCtx, jobId: string, reason: string, now = Date.now()) {
+  requireRole(ctx, DESK);
+  return db.transaction(async (tx) => {
+    const job = await lockJob(tx, ctx.orgId, jobId);
+    if (job.stage === "delivered") throw new StoreError(409, "This vehicle was already handed over");
+    const [inv] = await tx.select().from(invoices).where(and(eq(invoices.orgId, ctx.orgId), eq(invoices.jobId, jobId)));
+    if (inv) throw new StoreError(409, `This job has the bill ${inv.number}. Settle it, then deliver`);
+    const [approved] = await tx
+      .select({ id: estimateLines.id })
+      .from(estimateLines)
+      .where(and(eq(estimateLines.orgId, ctx.orgId), eq(estimateLines.jobId, jobId), eq(estimateLines.status, "approved")))
+      .limit(1);
+    if (approved) throw new StoreError(409, "The customer approved items on this job. Create the bill first");
+
+    const [org] = await tx.select().from(orgs).where(eq(orgs.id, ctx.orgId));
+    const [vehicle] = await tx.select().from(vehicles).where(and(eq(vehicles.orgId, ctx.orgId), eq(vehicles.id, job.vehicleId)));
+    const [member] = await tx.select({ name: staff.name }).from(staff).where(and(eq(staff.orgId, ctx.orgId), eq(staff.id, ctx.staffId)));
+    const note = `Handed over without a bill on ${formatDateTimeIST(now)} by ${member.name}: ${reason}`;
+    await tx
+      .update(jobCards)
+      .set({
+        stage: "delivered",
+        stageChangedAt: new Date(now),
+        deliveredAt: new Date(now),
+        bayId: null,
+        notes: [job.notes, note].filter(Boolean).join("\n"),
+      })
+      .where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
+    const vname = [vehicle.make, vehicle.model, formatRegNo(vehicle.regNo)].filter(Boolean).join(" ");
+    await sendToCustomer(tx, {
+      orgId: ctx.orgId,
+      customerId: job.customerId,
+      category: "service",
+      template: "stage_delivered",
+      body: `${org.name}: your ${vname} was handed back. There is no bill for this visit.`,
+      link: statusLink(job.token),
+      refId: job.id,
+    });
+    return { ok: true, stage: "delivered" as const };
   });
 }
 

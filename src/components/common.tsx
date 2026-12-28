@@ -33,5 +33,6 @@ export function ErrorBanner({ error }: { error?: string | null }) {
 export function LineStatusBadge({ status }: { status: string }) {
   if (status === "approved") return <Badge variant="success" label="Approved" />;
   if (status === "declined") return <Badge variant="error" label="Declined" />;
+  if (status === "draft") return <Badge variant="neutral" label="Not shared yet" />;
   return <Badge variant="warning" label="Waiting" />;
 }
