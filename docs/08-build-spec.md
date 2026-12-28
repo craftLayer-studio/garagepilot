@@ -1,5 +1,7 @@
 # 08 Build spec: GaragePilot
 
+> **Status, 29 December 2026:** the safety fixes that need no database change are done. Where this file says what the code does "today", it means the code before those fixes; the [README](../README.md) says what is built now. Features that need new tables are not built yet.
+
 What to build next, in order. Evidence is in [07-deep-research.md](07-deep-research.md). Figures marked (estimate) are our judgement. Target buyer: a car garage with 2 to 10 bays that also takes some bikes.
 
 ## Gap table

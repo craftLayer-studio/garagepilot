@@ -331,7 +331,7 @@ export function JobDetail({ id }: { id: string }) {
                   clickAction={() => run(async () => { await post(`/api/jobs/${job.id}/lines`, { kind: "labour", description: labourDesc, unitPrice: labourPrice, qty: 1 }); setLabourDesc(""); setLabourPrice(null); })}
                 />
                 <Button
-                  label={summary.draft || !summary.proposed ? `Share estimate with customer${summary.draft ? ` (${summary.draft} new)` : ""}` : "Share estimate again"}
+                  label={summary.draft || !summary.proposed || !job.estimateSentAt ? `Share estimate with customer${summary.draft ? ` (${summary.draft} new)` : ""}` : "Share estimate again"}
                   variant="primary"
                   isDisabled={summary.draft + summary.proposed === 0}
                   clickAction={() => run(() => post(`/api/jobs/${job.id}/estimate`))}

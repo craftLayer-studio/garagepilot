@@ -474,6 +474,11 @@ export async function handOverWithoutBill(db: DB, ctx: StaffCtx, jobId: string, 
         notes: [job.notes, note].filter(Boolean).join("\n"),
       })
       .where(and(eq(jobCards.orgId, ctx.orgId), eq(jobCards.id, jobId)));
+    // The service that was booked did not happen: it is due again, so its reminders go on.
+    await tx
+      .update(serviceDues)
+      .set({ status: "open" })
+      .where(and(eq(serviceDues.orgId, ctx.orgId), eq(serviceDues.vehicleId, job.vehicleId), eq(serviceDues.status, "booked")));
     const vname = [vehicle.make, vehicle.model, formatRegNo(vehicle.regNo)].filter(Boolean).join(" ");
     await sendToCustomer(tx, {
       orgId: ctx.orgId,

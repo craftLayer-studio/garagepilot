@@ -71,6 +71,23 @@ describe("closing a job with nothing to pay", () => {
     expect(again.id).not.toBe(job.id);
   });
 
+  it("keeps an approved item approved once work has started", async () => {
+    const job = await decidedJob(registered, 50_000, "approved");
+    const [line] = (await getPublicJob(db, job.token)).lines;
+    await moveStage(db, registered.advisor, job.id, "in_repair");
+    await expect(decideAsShown(db, job.token, line.id, "declined")).rejects.toThrow(/Work on this vehicle has started/);
+    await expect(handOverWithoutBill(db, registered.advisor, job.id, "x")).rejects.toThrow(/approved/);
+  });
+
+  it("puts a booked service back on the reminder list when it did not happen", async () => {
+    const job = await makeJob(db, registered);
+    const { vehicleId, customerId, orgId } = await jobRow(job.id);
+    await db.insert(serviceDues).values({ id: "due_booked", orgId, vehicleId, customerId, dueAt: new Date(), dueKm: 20_000, basis: "date", status: "booked" });
+    await handOverWithoutBill(db, registered.advisor, job.id, "Customer took the bike back");
+    const [due] = await db.select().from(serviceDues).where(eq(serviceDues.id, "due_booked"));
+    expect(due.status).toBe("open");
+  });
+
   it("hands over from any open stage, also without an estimate", async () => {
     const job = await makeJob(db, registered);
     await handOverWithoutBill(db, registered.owner, job.id, "No fault found");

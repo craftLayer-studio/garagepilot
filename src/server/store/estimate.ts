@@ -144,6 +144,9 @@ export async function sendEstimate(db: DB, ctx: StaffCtx, jobId: string, now = D
   });
 }
 
+/** From here on the part may be fitted already, so an approved line can no longer be declined online. */
+const WORK_STARTED: readonly string[] = ["in_repair", "washing", "ready"];
+
 /**
  * Customer decision on one line, from the public status page (identified by the job token). `seen` is
  * what the page showed for the line. It is only compared, never saved: when the line is no longer the
@@ -169,6 +172,9 @@ export async function decideLine(
     // The same answer for a removed line and for a private one: the reply must not reveal drafts.
     if (!line || !matchesSeen(line, seen)) {
       throw new StoreError(409, "The garage changed this item. The page now shows the new list: check it and decide again");
+    }
+    if (line.status === "approved" && decision === "declined" && WORK_STARTED.includes(job.stage)) {
+      throw new StoreError(409, "Work on this vehicle has started. Call the garage to change an approved item");
     }
     // Saving the shown GST rate keeps the approved amount when the garage's GST status changes later.
     const change = { status: decision, decidedAt: new Date(now), ...(decision === "approved" ? { gstRate: line.gstRate } : {}) };
