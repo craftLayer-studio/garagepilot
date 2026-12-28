@@ -1,3 +1,4 @@
+export * from "./bill";
 export * from "./consent";
 export * from "./estimate";
 export * from "./gst";

@@ -8,8 +8,18 @@ export interface ServiceInterval {
 
 export const DEFAULT_INTERVALS: Record<VehicleKind, ServiceInterval> = {
   car: { km: 10_000, months: 12 },
-  bike: { km: 3_000, months: 4 },
+  bike: { km: 3_000, months: 3 },
 };
+
+/**
+ * Service interval for one vehicle. The garage setting is meant for cars; a bike never waits longer
+ * than the bike default, but a garage that set something shorter keeps it.
+ */
+export function serviceInterval(kind: VehicleKind, garage: ServiceInterval): ServiceInterval {
+  if (kind !== "bike") return garage;
+  const bike = DEFAULT_INTERVALS.bike;
+  return { km: Math.min(garage.km, bike.km), months: Math.min(garage.months, bike.months) };
+}
 
 /** Fallback when a vehicle has only one odometer reading. */
 export const DEFAULT_DAILY_KM: Record<VehicleKind, number> = { car: 30, bike: 25 };

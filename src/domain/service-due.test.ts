@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { averageDailyKm, dueState, nextServiceDue, projectedKm, reminderToSend } from "./service-due";
+import { averageDailyKm, dueState, nextServiceDue, projectedKm, reminderToSend, serviceInterval } from "./service-due";
 import { DAY_MS } from "./time";
 
 const T0 = Date.UTC(2026, 0, 10);
@@ -23,6 +23,13 @@ describe("service due", () => {
     const d = nextServiceDue({ serviceAt: T0, odometerKm: 40000, interval: { km: 10000, months: 12 }, avgDailyKm: 10 });
     expect(d.basis).toBe("date");
     expect(d.dueAt).toBe(Date.UTC(2027, 0, 10));
+  });
+
+  it("gives bikes a bike interval, never the longer one meant for cars", () => {
+    expect(serviceInterval("car", { km: 10000, months: 12 })).toEqual({ km: 10000, months: 12 });
+    expect(serviceInterval("bike", { km: 10000, months: 12 })).toEqual({ km: 3000, months: 3 });
+    // A garage that set a shorter interval keeps it.
+    expect(serviceInterval("bike", { km: 2500, months: 2 })).toEqual({ km: 2500, months: 2 });
   });
 
   it("projects the odometer forward", () => {
