@@ -16,12 +16,15 @@ import { Text } from "@astryxdesign/core/Text";
 import { Thumbnail } from "@astryxdesign/core/Thumbnail";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Divider } from "@astryxdesign/core/Divider";
-import { CONSENT_TEXT, CUSTOMER_STAGES, formatDateTimeIST, formatINR, formatQty, formatRegNo, lineGross, STAGE_LABELS, type JobStage } from "@/domain";
+import { CONSENT_TEXT, CUSTOMER_STAGES, formatDateTimeIST, formatINR, formatQty, formatRegNo, PAYMENT_STATE_LABELS, STAGE_LABELS, type JobStage } from "@/domain";
 import { post, useLive } from "@/lib/client";
 import type { getPublicJob } from "@/server/store";
 import { DemoBadge, ErrorBanner, LineStatusBadge } from "./common";
 
 type PublicJob = Awaited<ReturnType<typeof getPublicJob>>;
+
+/** What this page shows for a line. The server refuses the decision when the line is different by now. */
+const seen = ({ description, qty, gstRate, total }: PublicJob["lines"][number]) => ({ description, qty, gstRate, total });
 
 export function StatusPage({ token }: { token: string }) {
   const { data, error, refresh, status } = useLive<PublicJob>(`/api/public/jobs/${token}`, 5000);
@@ -36,12 +39,13 @@ export function StatusPage({ token }: { token: string }) {
       refresh();
     } catch (e) {
       setErr((e as Error).message);
+      refresh(); // the server refuses a decision on an old amount: load the current list at once
     }
   };
 
   const body = !data ? (
     status === 404 ? (
-      <Banner status="error" title="This job card link is not valid." description="Please check the link the garage sent you." />
+      <Banner status="error" title="This job card link is not valid." description="Please check the link the garage gave you." />
     ) : (
       <ErrorBanner error={error} />
     )
@@ -98,7 +102,8 @@ export function StatusPage({ token }: { token: string }) {
                       description={
                         <VStack gap={2}>
                           <Text type="supporting" color="secondary">
-                            {l.kind === "labour" ? "Labour" : `Part · qty ${formatQty(l.qty)}`} · {formatINR(lineGross(l))} incl. {l.gstRate}% GST
+                            {l.kind === "labour" ? "Labour" : `Part · qty ${formatQty(l.qty)}`} · {formatINR(l.total)}
+                            {l.gstRate > 0 ? ` incl. ${l.gstRate}% GST` : ""}
                           </Text>
                           {data.locked ? (
                             <HStack gap={1}>
@@ -110,13 +115,13 @@ export function StatusPage({ token }: { token: string }) {
                                 size="sm"
                                 variant={l.status === "approved" ? "primary" : "secondary"}
                                 label={l.status === "approved" ? "Approved" : "Approve"}
-                                clickAction={() => act(() => post(`/api/public/jobs/${token}/lines/${l.id}`, { decision: "approved" }))}
+                                clickAction={() => act(() => post(`/api/public/jobs/${token}/lines/${l.id}`, { decision: "approved", seen: seen(l) }))}
                               />
                               <Button
                                 size="sm"
                                 variant={l.status === "declined" ? "destructive" : "ghost"}
                                 label={l.status === "declined" ? "Declined" : "Decline"}
-                                clickAction={() => act(() => post(`/api/public/jobs/${token}/lines/${l.id}`, { decision: "declined" }))}
+                                clickAction={() => act(() => post(`/api/public/jobs/${token}/lines/${l.id}`, { decision: "declined", seen: seen(l) }))}
                               />
                             </HStack>
                           )}
@@ -134,14 +139,16 @@ export function StatusPage({ token }: { token: string }) {
                 </HStack>
                 {data.summary.totalDeclined > 0 ? (
                   <Text type="supporting" color="secondary">
-                    Declined: {formatINR(data.summary.totalDeclined)}. We may remind you about declined items later.
+                    Declined: {formatINR(data.summary.totalDeclined)}.
                   </Text>
                 ) : null}
               </VStack>
             </Section>
           ) : (
             <Section padding={4}>
-              <Text color="secondary">The garage is inspecting your vehicle. The estimate will appear here.</Text>
+              <Text color="secondary">
+                {data.locked ? "No estimate was shared for this visit." : "The garage is inspecting your vehicle. The estimate will appear here."}
+              </Text>
             </Section>
           )}
 
@@ -149,8 +156,8 @@ export function StatusPage({ token }: { token: string }) {
             <Section padding={4}>
               <VStack gap={3}>
                 <HStack gap={2} hAlign="between" vAlign="center">
-                  <Heading level={2}>Invoice {data.invoice.number}</Heading>
-                  <Badge variant={data.invoice.status === "paid" ? "success" : "warning"} label={data.invoice.status === "paid" ? "Paid" : "Payment due"} />
+                  <Heading level={2}>Bill {data.invoice.number}</Heading>
+                  <Badge variant={due > 0 ? "warning" : "success"} label={due > 0 ? "Payment due" : PAYMENT_STATE_LABELS[data.invoice.state]} />
                 </HStack>
                 <Text>
                   Total {formatINR(data.invoice.grandTotal)}
@@ -158,7 +165,7 @@ export function StatusPage({ token }: { token: string }) {
                 </Text>
                 {due > 0 && data.invoice.upiLink ? <Button label={`Pay ${formatINR(due)} with UPI`} variant="primary" size="lg" href={data.invoice.upiLink} /> : null}
                 {due > 0 ? <Text type="supporting" color="secondary">Or pay by cash or card at the counter. The garage confirms your payment.</Text> : null}
-                <Link href={`/j/${token}/invoice`}>View GST invoice</Link>
+                <Link href={`/j/${token}/invoice`}>{data.invoice.isTaxInvoice ? "View tax invoice" : "View bill"}</Link>
               </VStack>
             </Section>
           ) : null}

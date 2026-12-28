@@ -10,6 +10,7 @@ import {
   checkIn,
   createInvoice,
   decideLine,
+  getPublicJob,
   moveStage,
   recordPayment,
   recordPurchase,
@@ -61,6 +62,13 @@ export async function resetAll(db: DB): Promise<void> {
       job_photos, parts, stock_movements, estimate_lines, mechanic_tasks, invoices, payments, service_dues,
       bookings, campaigns, outbox
   `);
+}
+
+/** Decide a line the way the customer does: on the amounts the status page shows. */
+async function decideAsShown(db: DB, token: string, lineId: string, decision: "approved" | "declined", at: number) {
+  const shown = (await getPublicJob(db, token)).lines.find((l) => l.id === lineId);
+  if (!shown) throw new Error("Demo line is not on the status page");
+  await decideLine(db, token, lineId, decision, shown, at);
 }
 
 async function grant(db: DB, orgId: string, customerId: string, service: boolean, marketing: boolean, at: Date) {
@@ -209,8 +217,8 @@ export async function seedDemo(db: DB, now = Date.now()): Promise<void> {
     const l4 = await addLine(db, advisor, job.id, { kind: "labour", description: "Periodic service labour", qty: Q(1), unitPrice: P(1200) });
     const l5 = await addLine(db, advisor, job.id, { kind: "part", partId: partIds.padsf, qty: Q(1) });
     await sendEstimate(db, advisor, job.id, at + 3_600_000);
-    for (const l of [l1, l2, l3, l4]) await decideLine(db, job.token, l.id, "approved", at + 2 * 3_600_000);
-    await decideLine(db, job.token, l5.id, "declined", at + 2 * 3_600_000);
+    for (const l of [l1, l2, l3, l4]) await decideAsShown(db, job.token, l.id, "approved", at + 2 * 3_600_000);
+    await decideAsShown(db, job.token, l5.id, "declined", at + 2 * 3_600_000);
     await moveStage(db, advisor, job.id, "in_repair", at + 3 * 3_600_000);
     await moveStage(db, advisor, job.id, "ready", at + 6 * 3_600_000);
     const inv = await createInvoice(db, advisor, job.id, at + 6 * 3_600_000);
@@ -278,7 +286,7 @@ export async function seedDemo(db: DB, now = Date.now()): Promise<void> {
               await addLine(db, advisor, job.id, { kind: "labour", description: "Wiper fitting and coolant top-up", qty: Q(1), unitPrice: P(300) }),
             ];
     await sendEstimate(db, advisor, job.id, at + 1_800_000);
-    for (const l of lines) await decideLine(db, job.token, l.id, "approved", at + 2_700_000);
+    for (const l of lines) await decideAsShown(db, job.token, l.id, "approved", at + 2_700_000);
     await moveStage(db, advisor, job.id, "in_repair", at + 3_600_000);
     if (i === 1) {
       await addTask(db, advisor, job.id, { title: "Remove gearbox and replace clutch plate", mechanicId: mechIds[1] });

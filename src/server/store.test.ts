@@ -3,13 +3,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createMemoryDb, type DB } from "./db/client";
 import { consentRecords, customers, jobCards, outbox, parts, staff } from "./db/schema";
 import { DEMO, seedDemo } from "./seed";
+import { decideAsShown } from "./test-garage";
 import {
   addLine,
   assignJob,
   checkIn,
   createBooking,
   createInvoice,
-  decideLine,
   getDashboard,
   getJob,
   getPublicJob,
@@ -78,16 +78,16 @@ describe("core loop", () => {
     expect(pub.lines).toHaveLength(2);
     expect(JSON.stringify(pub)).not.toContain("+919000000101");
 
-    await decideLine(db, job.token, l1.id, "approved");
+    await decideAsShown(db, job.token, l1.id, "approved");
     await expect(createInvoice(db, advisor, job.id)).rejects.toThrow(/waiting/);
-    const d = await decideLine(db, job.token, l2.id, "declined");
+    const d = await decideAsShown(db, job.token, l2.id, "declined");
     expect(d.summary.allDecided).toBe(true);
 
     await assignJob(db, advisor, job.id, { mechanicId: mechanic.staffId });
     await expect(moveStage(db, mechanic, job.id, "in_repair")).rejects.toThrow(/permission/);
     await moveStage(db, advisor, job.id, "in_repair");
     await moveStage(db, mechanic, job.id, "ready");
-    await expect(moveStage(db, advisor, job.id, "delivered")).rejects.toThrow(/invoice/);
+    await expect(moveStage(db, advisor, job.id, "delivered")).rejects.toThrow(/Create the bill/);
 
     const inv = await createInvoice(db, advisor, job.id);
     // 550 x 3.5 = 1925 + 18% = 2271.50 -> rounds to 2272
@@ -95,7 +95,7 @@ describe("core loop", () => {
     const [oilAfter] = await db.select().from(parts).where(eq(parts.id, oil.id));
     expect(oilAfter.stock).toBe(stockBefore - 350);
 
-    await expect(decideLine(db, job.token, l2.id, "approved")).rejects.toThrow(/invoiced/);
+    await expect(decideAsShown(db, job.token, l2.id, "approved")).rejects.toThrow(/invoiced/);
     await expect(recordPayment(db, advisor, inv.id, { mode: "cash", amount: inv.grandTotal + 1 })).rejects.toThrow(/balance/);
     await recordPayment(db, advisor, inv.id, { mode: "cash", amount: 100000 });
     await expect(moveStage(db, advisor, job.id, "delivered")).rejects.toThrow(/payment/);
@@ -106,7 +106,7 @@ describe("core loop", () => {
     expect(due.some((x) => x.regNo === "MH12ZZ0001")).toBe(true);
     const pubAfter = await getPublicJob(db, job.token);
     expect(pubAfter.locked).toBe(true);
-    expect(pubAfter.invoice?.status).toBe("paid");
+    expect(pubAfter.invoice?.state).toBe("paid");
   });
 
   it("refuses an invoice when stock is short and leaves stock unchanged", async () => {
@@ -114,7 +114,7 @@ describe("core loop", () => {
     const job = await checkIn(db, advisor, { ...baseCheckIn, phone: "+919000000102", regNo: "MH12ZZ0002", odometerKm: 1000 });
     const l = await addLine(db, advisor, job.id, { kind: "part", partId: clutch.id, qty: clutch.stock + 100 });
     await sendEstimate(db, advisor, job.id);
-    await decideLine(db, job.token, l.id, "approved");
+    await decideAsShown(db, job.token, l.id, "approved");
     await expect(createInvoice(db, advisor, job.id)).rejects.toThrow(/Not enough stock/);
     const [after] = await db.select().from(parts).where(eq(parts.id, clutch.id));
     expect(after.stock).toBe(clutch.stock);
@@ -183,7 +183,9 @@ describe("consent and messaging", () => {
     const first = await runReminders(db, advisor);
     expect(first.sent + first.blocked).toBeGreaterThan(0);
     const again = await runReminders(db, advisor);
-    expect(again.sent + again.blocked).toBe(0);
+    expect(again.sent).toBe(0);
+    // Customers without consent stay open: the step is not marked as done, so it is counted again.
+    expect(again.blocked).toBe(first.blocked);
     const due = (await listDue(db, advisor.orgId)).find((d) => d.state === "overdue")!;
     await createBooking(db, DEMO.slug, {
       phone: due.phone,
