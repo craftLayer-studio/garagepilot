@@ -13,7 +13,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Badge } from "@astryxdesign/core/Badge";
-import { formatPhone } from "@/domain";
+import { DEFAULT_INTERVALS, formatPhone } from "@/domain";
 import { api, post, useLive } from "@/lib/client";
 import type { getSettings } from "@/server/store";
 import { ErrorBanner } from "./common";
@@ -63,11 +63,14 @@ export function Settings() {
         <Grid columns={{ minWidth: 200 }} gap={3}>
           <TextInput label="City" value={form.city} onChange={set("city")} />
           <TextInput label="Phone" value={form.phone} onChange={set("phone")} />
-          <TextInput label="GSTIN" value={form.gstin} onChange={set("gstin")} isOptional description="State code sets the place of supply" />
+          <TextInput label="GSTIN" value={form.gstin} onChange={set("gstin")} isOptional description="Without one, bills carry no GST and are not tax invoices" />
           <TextInput label="UPI ID" value={form.upiVpa} onChange={set("upiVpa")} isOptional description="Used for UPI intent links on invoices" />
-          <NumberInput label="Service interval" units="km" value={km} onChange={setKm} min={500} max={50000} isIntegerOnly />
-          <NumberInput label="Service interval" units="months" value={months} onChange={setMonths} min={1} max={36} isIntegerOnly />
+          <NumberInput label="Car service interval" units="km" value={km} onChange={setKm} min={500} max={50000} isIntegerOnly />
+          <NumberInput label="Car service interval" units="months" value={months} onChange={setMonths} min={1} max={36} isIntegerOnly />
         </Grid>
+        <Text type="supporting" color="secondary">
+          Bikes are due after {DEFAULT_INTERVALS.bike.km.toLocaleString("en-IN")} km or {DEFAULT_INTERVALS.bike.months} months, or your interval if it is shorter.
+        </Text>
         <HStack gap={2}>
           <Button
             label="Save settings"

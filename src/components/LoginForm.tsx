@@ -57,13 +57,13 @@ export function LoginForm({ demoStaff }: { demoStaff: { name: string; phone: str
             <TextInput label="Mobile number" type="tel" inputMode="tel" value={phone} onChange={setPhone} placeholder="98000 00001" isReadOnly={sent} onEnter={() => requestCode()} />
             {sent ? (
               <VStack gap={3}>
-                {demoCode ? <Banner status="info" title={`Demo OTP: ${demoCode}`} description="Shown on screen because this is a demo. In production the code goes by SMS." /> : null}
+                {demoCode ? <Banner status="info" title={`Demo OTP: ${demoCode}`} description="Shown on screen because this is a demo. No SMS is sent." /> : <Banner status="warning" title="No SMS service is connected yet" description="A code was prepared but not sent, so this number cannot sign in here for now." />}
                 <TextInput label="6-digit code" inputMode="numeric" value={code} onChange={setCode} autoComplete="one-time-code" onEnter={verify} hasAutoFocus />
                 <Button label="Sign in" variant="primary" clickAction={verify} isDisabled={code.length !== 6} />
                 <Button label="Use another number" variant="ghost" onClick={() => { setSent(false); setDemoCode(undefined); }} />
               </VStack>
             ) : (
-              <Button label="Send code" variant="primary" clickAction={() => requestCode()} isDisabled={phone.replace(/\D/g, "").length < 10} />
+              <Button label="Get code" variant="primary" clickAction={() => requestCode()} isDisabled={phone.replace(/\D/g, "").length < 10} />
             )}
           </VStack>
         </Card>

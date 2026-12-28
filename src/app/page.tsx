@@ -21,11 +21,11 @@ export const dynamic = "force-dynamic";
 const FEATURES = [
   { title: "Digital job card", body: "Reg no., odometer, fuel, complaints, a 10-point inspection checklist and photos, in under two minutes at the car." },
   { title: "QR live status", body: "A QR on the job card opens a live page: checked in, inspection, waiting approval, in repair, washing, ready." },
-  { title: "Line-by-line approval", body: "The customer approves or declines each part and labour line from a WhatsApp link. No more “I never asked for that”." },
-  { title: "GST invoice and UPI", body: "Parts with HSN, labour with SAC 998714, CGST/SGST split, printable. Pay by UPI intent link or cash." },
+  { title: "Line-by-line approval", body: "The customer approves or declines each part and labour line on a web page you share as a link. The approval is for the exact amount on the screen. No more “I never asked for that”." },
+  { title: "Bill and UPI", body: "With a GSTIN: a tax invoice with HSN, SAC 998714 and the CGST/SGST split. Without one: a plain bill with no GST. Pay by UPI link or cash." },
   { title: "Parts stock", body: "Purchase entries, reorder alerts and part-wise margin. Stock is deducted when the job is invoiced." },
   { title: "Bay board and mechanic tasks", body: "Assign bays and mechanics; mechanics see only their jobs and tick tasks off." },
-  { title: "Service-due reminders", body: "Next service by date or km, whichever comes first, from each vehicle’s average daily km. Reminders bring the car back." },
+  { title: "Service-due reminders", body: "Next service by date or km, whichever comes first, from each vehicle’s average daily km. Bikes get a shorter interval than cars. Reminder messages are prepared for customers who agreed." },
   { title: "Owner dashboard", body: "Jobs by stage, revenue, average repair order, parts margin, collections and the due-for-service list." },
 ];
 
@@ -54,10 +54,10 @@ export default async function Home() {
             <VStack gap={5} hAlign="center">
               <Badge variant="info" label="For car and bike garages, car wash and detailing studios in India" />
               <Heading level={1} type="display-2" justify="center" textWrap="balance">
-                Digital job cards, WhatsApp approvals and reminders that bring every car back
+                Digital job cards, line-by-line approvals and service reminders that bring cars back
               </Heading>
               <Text type="large" color="secondary" justify="center" textWrap="balance">
-                Check a vehicle in, send the estimate as a link, let the customer approve line by line, bill with GST and UPI, and remind them when the next service is due.
+                Check a vehicle in, share the estimate as a link, let the customer approve line by line, bill with or without GST, and see who is due for the next service.
               </Text>
               <HStack gap={3} wrap="wrap" hAlign="center">
                 <Button label="Try the demo" variant="primary" size="lg" href="/login" />
@@ -65,7 +65,7 @@ export default async function Home() {
                 <Button label="Counter booking page" size="lg" variant="ghost" href={`/b/${DEMO.slug}`} />
               </HStack>
               <Text type="supporting" color="secondary" justify="center">
-                The demo uses a fictional garage with sample Pune data. WhatsApp and payments are simulated.
+                The demo uses a fictional garage with sample Pune data. WhatsApp messages are simulated, not sent, and no payment gateway is connected.
               </Text>
             </VStack>
 
@@ -90,10 +90,10 @@ export default async function Home() {
                 <Heading level={2}>Try the demo in five minutes</Heading>
                 <List listStyle="decimal">
                   <ListItem label="Sign in as the service advisor (Imran). The OTP is shown on screen because it is a demo." />
-                  <ListItem label="Check in a vehicle, add parts and labour, and send the estimate. It lands in the simulated WhatsApp outbox." />
+                  <ListItem label="Check in a vehicle, add parts and labour, and share the estimate. A message is prepared in the outbox (simulated, not sent)." />
                   <ListItem label="Open the customer link (or scan the job card QR) and approve or decline each line on your phone." />
-                  <ListItem label="Move the job through repair, create the GST invoice, record cash or UPI, and deliver." />
-                  <ListItem label="Sign in as the owner (Sandeep) to see revenue, parts margin and who is due for service, and send reminders." />
+                  <ListItem label="Move the job through repair, create the bill, record cash or UPI, and deliver." />
+                  <ListItem label="Sign in as the owner (Sandeep) to see revenue, parts margin and who is due for service, and prepare reminders." />
                 </List>
               </VStack>
             </VStack>

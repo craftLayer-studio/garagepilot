@@ -136,7 +136,7 @@ export function CheckInForm({ initialRegNo = "" }: { initialRegNo?: string }) {
     <VStack gap={6} maxWidth={760}>
       <VStack gap={1}>
         <Heading level={1}>Vehicle check-in</Heading>
-        <Text color="secondary">Creates a digital job card and sends the customer a live status link.</Text>
+        <Text color="secondary">Creates a digital job card and prepares a message with the live status link (simulated, not sent).</Text>
       </VStack>
       <ErrorBanner error={error} />
       <FormLayout>

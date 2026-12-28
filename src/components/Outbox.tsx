@@ -30,7 +30,7 @@ export function Outbox() {
       <VStack gap={1}>
         <Heading level={1}>Message outbox</Heading>
         <Text color="secondary">
-          Simulated WhatsApp adapter: every message the app would send is logged here; nothing is sent to WhatsApp. Use the wa.me link to send one by hand.
+          Messages the app prepared. They are simulated, not sent: nothing goes to WhatsApp from here. Open the wa.me link to send one yourself.
         </Text>
       </VStack>
       <Table
@@ -39,7 +39,7 @@ export function Outbox() {
         density="compact"
         verticalAlign="top"
         columns={[
-          { key: "at", header: "When", renderCell: (m) => <Text type="supporting">{formatDateTimeIST(m.createdAt)}</Text> },
+          { key: "at", header: "Prepared", renderCell: (m) => <Text type="supporting">{formatDateTimeIST(m.createdAt)}</Text> },
           { key: "to", header: "To", renderCell: (m) => <Text>{formatPhone(m.toPhone)}</Text> },
           {
             key: "body",
@@ -56,7 +56,7 @@ export function Outbox() {
             header: "Status",
             renderCell: (m) => (
               <VStack gap={0.5}>
-                <Badge variant={m.status === "blocked_no_consent" ? "error" : m.category === "marketing" ? "purple" : "info"} label={m.status === "blocked_no_consent" ? "Blocked: no consent" : `${m.category} · simulated`} />
+                <Badge variant={m.status === "blocked_no_consent" ? "error" : m.category === "marketing" ? "purple" : "info"} label={m.status === "blocked_no_consent" ? "Blocked: no consent" : `${m.category} · simulated, not sent`} />
                 <Text type="supporting" color="secondary">{m.template}</Text>
                 {m.waLink ? <Link href={m.waLink} isExternalLink>wa.me</Link> : null}
               </VStack>

@@ -58,7 +58,7 @@ export function OwnerDashboard({ isDemo }: { isDemo: boolean }) {
       <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
         <VStack gap={1}>
           <Heading level={1}>Owner dashboard</Heading>
-          <Text color="secondary">This month, in IST. Revenue is invoiced value including GST.</Text>
+          <Text color="secondary">This month, in IST. Revenue is the billed value, including any GST.</Text>
         </VStack>
         <HStack gap={2} wrap="wrap">
           <Button label="Settings" href="/owner/settings" />
@@ -82,7 +82,7 @@ export function OwnerDashboard({ isDemo }: { isDemo: boolean }) {
         <Stat label="Revenue this month" value={formatINR(m.revenue)} note={`${m.invoiceCount} invoices · today ${formatINR(data.today.revenue)}`} />
         <Stat label="Average repair order" value={formatINR(Math.round(m.averageOrderValue / 100) * 100)} />
         <Stat label="Parts margin" value={formatINR(m.partsMargin)} note={`${m.partsMarginPct}% on ${formatINR(m.partsRevenue)} parts`} />
-        <Stat label="Labour billed" value={formatINR(m.labourRevenue)} note="before GST" />
+        <Stat label="Labour billed" value={formatINR(m.labourRevenue)} note="before any GST" />
         <Stat label="Collected" value={formatINR(m.collected)} note={`Outstanding ${formatINR(m.outstanding)}`} />
         <Stat label="Open jobs" value={String(m.openJobs)} />
       </Grid>
@@ -139,8 +139,8 @@ export function OwnerDashboard({ isDemo }: { isDemo: boolean }) {
         <VStack gap={2}>
           <Heading level={2}>Follow-up results</Heading>
           <List hasDividers density="compact">
-            <ListItem label="Service reminders sent this month" endContent={<Text hasTabularNumbers>{f.remindersSent}</Text>} />
-            <ListItem label="Reminders skipped (no consent)" endContent={<Text hasTabularNumbers>{f.remindersBlocked}</Text>} />
+            <ListItem label="Service reminders prepared this month" endContent={<Text hasTabularNumbers>{f.remindersSent}</Text>} />
+            <ListItem label="Reminders blocked (no consent)" endContent={<Text hasTabularNumbers>{f.remindersBlocked}</Text>} />
             <ListItem label="Bookings from reminders" endContent={<Text hasTabularNumbers weight="semibold">{f.bookingsFromReminders}</Text>} />
             <ListItem label="Bookings from counter QR" endContent={<Text hasTabularNumbers>{f.bookingsFromQr}</Text>} />
             <ListItem label="Bookings from offers" endContent={<Text hasTabularNumbers>{f.bookingsFromOffers}</Text>} />
@@ -153,7 +153,7 @@ export function OwnerDashboard({ isDemo }: { isDemo: boolean }) {
               density="compact"
               columns={[
                 { key: "title", header: "Offer", renderCell: (c) => <Text>{c.title}</Text> },
-                { key: "sent", header: "Sent", align: "end", renderCell: (c) => <Text hasTabularNumbers>{c.sent}</Text> },
+                { key: "sent", header: "Prepared", align: "end", renderCell: (c) => <Text hasTabularNumbers>{c.sent}</Text> },
                 { key: "skipped", header: "Not opted in", align: "end", renderCell: (c) => <Text hasTabularNumbers>{c.skipped}</Text> },
                 { key: "bookings", header: "Bookings", align: "end", renderCell: (c) => <Text hasTabularNumbers>{c.bookings}</Text> },
               ]}
@@ -162,23 +162,23 @@ export function OwnerDashboard({ isDemo }: { isDemo: boolean }) {
         </VStack>
         <Section padding={4}>
           <VStack gap={3}>
-            <Heading level={2}>Send an offer</Heading>
+            <Heading level={2}>Prepare an offer</Heading>
             <Text type="supporting" color="secondary">
-              Goes only to customers who opted in to offers. Others are counted, not messaged.
+              Prepares a message for customers who opted in to offers only. Messages are simulated, not sent.
             </Text>
             {msg ? <Banner status="success" title={msg} isDismissable onDismiss={() => setMsg(undefined)} /> : null}
             <TextInput label="Title" value={title} onChange={setTitle} placeholder="Monsoon check-up at ₹499" />
             <TextArea label="Message" value={body} onChange={setBody} rows={2} placeholder="Free 20-point inspection with any service this month." />
             <HStack gap={2}>
               <Button
-                label="Send offer"
+                label="Prepare offer"
                 variant="primary"
                 isDisabled={!title || !body}
                 clickAction={async () => {
                   setErr(undefined);
                   try {
                     const r = await post<{ sent: number; skipped: number }>("/api/campaigns", { title, body });
-                    setMsg(`Sent to ${r.sent} opted-in customer(s). ${r.skipped} not opted in.`);
+                    setMsg(`Prepared for ${r.sent} opted-in customer(s), simulated, not sent. ${r.skipped} not opted in.`);
                     setTitle("");
                     setBody("");
                     refresh();
