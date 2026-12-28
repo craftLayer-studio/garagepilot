@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, gte, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { otpCodes, staff } from "../db/schema";
+import { orgs, otpCodes, staff } from "../db/schema";
 import { isDemoMode, sessionSecret } from "../env";
 import { ROLES, type Role, type StaffCtx } from "./context";
 import { StoreError } from "./errors";
@@ -9,19 +9,39 @@ import { newId } from "./ids";
 
 const OTP_TTL_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 5;
+/** Live codes checked for a demo phone, which many visitors share. */
+const MAX_DEMO_CODES = 20;
 export const SESSION_TTL_MS = 12 * 60 * 60_000;
 
-const hashCode = (phone: string, code: string) => createHash("sha256").update(`${phone}:${code}:${sessionSecret()}`).digest("hex");
+export const hashCode = (phone: string, code: string) => createHash("sha256").update(`${phone}:${code}:${sessionSecret()}`).digest("hex");
 
-/** Start sign-in. In demo mode the code is returned so the UI can show it, labelled as demo. */
+/** A staff phone of the demo garage while demo mode is on: public, shared by every visitor, its code is shown on screen. */
+async function isSharedDemoPhone(db: DB, phone: string): Promise<boolean> {
+  if (!isDemoMode()) return false;
+  const [member] = await db
+    .select({ isDemo: orgs.isDemo })
+    .from(staff)
+    .innerJoin(orgs, eq(orgs.id, staff.orgId))
+    .where(and(eq(staff.phone, phone), eq(staff.active, true)));
+  return Boolean(member?.isDemo);
+}
+
+/**
+ * Start sign-in. In demo mode the code is returned so the UI can show it, labelled as demo, but only for
+ * the demo garage's own staff: showing a code proves nothing about who holds the phone.
+ */
 export async function requestOtp(db: DB, phone: string, now = Date.now()) {
   const [member] = await db.select().from(staff).where(and(eq(staff.phone, phone), eq(staff.active, true)));
   if (!member) throw new StoreError(404, "No staff account uses this number");
-  const recent = await db
-    .select()
-    .from(otpCodes)
-    .where(and(eq(otpCodes.phone, phone), gte(otpCodes.createdAt, new Date(now - 10 * 60_000))));
-  if (recent.length >= 5) throw new StoreError(429, "Too many codes requested. Try again in 10 minutes");
+  const sharedDemoPhone = await isSharedDemoPhone(db, phone);
+  // Visitors share a demo phone, so a limit per phone would lock everyone out; the route limits those per IP.
+  if (!sharedDemoPhone) {
+    const recent = await db
+      .select()
+      .from(otpCodes)
+      .where(and(eq(otpCodes.phone, phone), gte(otpCodes.createdAt, new Date(now - 10 * 60_000))));
+    if (recent.length >= 5) throw new StoreError(429, "Too many codes requested. Try again in 10 minutes");
+  }
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await db.insert(otpCodes).values({
     id: newId(),
@@ -30,25 +50,45 @@ export async function requestOtp(db: DB, phone: string, now = Date.now()) {
     expiresAt: new Date(now + OTP_TTL_MS),
     createdAt: new Date(now),
   });
-  return { sent: true, demoCode: isDemoMode() ? code : undefined };
+  return { demoCode: sharedDemoPhone ? code : undefined };
 }
 
 export async function verifyOtp(db: DB, phone: string, code: string, now = Date.now()): Promise<StaffCtx & { name: string }> {
-  const [otp] = await db
-    .select()
-    .from(otpCodes)
-    .where(and(eq(otpCodes.phone, phone), isNull(otpCodes.usedAt)))
-    .orderBy(desc(otpCodes.createdAt))
-    .limit(1);
-  if (!otp || otp.expiresAt.getTime() < now) throw new StoreError(401, "Code expired. Request a new one");
-  if (otp.attempts >= MAX_ATTEMPTS) throw new StoreError(429, "Too many wrong attempts. Request a new code");
-  const a = Buffer.from(otp.codeHash, "hex");
-  const b = Buffer.from(hashCode(phone, code), "hex");
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
-    await db.update(otpCodes).set({ attempts: otp.attempts + 1 }).where(eq(otpCodes.id, otp.id));
-    throw new StoreError(401, "Wrong code");
+  // Only the newest code counts, used or not, so older codes never come back to life. On a shared demo
+  // phone every live code works: two visitors can ask for codes a second apart.
+  const sharedDemoPhone = await isSharedDemoPhone(db, phone);
+  // Read in a transaction: Hyperdrive may answer other reads from its cache and miss the newest code.
+  const newest = await db.transaction((tx) =>
+    tx
+      .select()
+      .from(otpCodes)
+      .where(eq(otpCodes.phone, phone))
+      .orderBy(desc(otpCodes.createdAt))
+      .limit(sharedDemoPhone ? MAX_DEMO_CODES : 1),
+  );
+  const live = newest.filter((o) => o.usedAt === null && o.expiresAt.getTime() >= now);
+  if (live.length === 0) throw new StoreError(401, "Code expired. Request a new one");
+  if (!sharedDemoPhone) {
+    // Count the guess before looking at the code, in one statement, so parallel guesses cannot share an attempt.
+    const counted = await db
+      .update(otpCodes)
+      .set({ attempts: sql`${otpCodes.attempts} + 1` })
+      .where(and(eq(otpCodes.id, live[0].id), lt(otpCodes.attempts, MAX_ATTEMPTS)))
+      .returning({ id: otpCodes.id });
+    if (counted.length === 0) throw new StoreError(429, "Too many wrong attempts. Request a new code");
   }
-  await db.update(otpCodes).set({ usedAt: new Date(now) }).where(eq(otpCodes.id, otp.id));
+  const given = Buffer.from(hashCode(phone, code), "hex");
+  const otp = live.find((o) => {
+    const expected = Buffer.from(o.codeHash, "hex");
+    return expected.length === given.length && timingSafeEqual(expected, given);
+  });
+  if (!otp) throw new StoreError(401, "Wrong code");
+  const used = await db
+    .update(otpCodes)
+    .set({ usedAt: new Date(now) })
+    .where(and(eq(otpCodes.id, otp.id), isNull(otpCodes.usedAt)))
+    .returning({ id: otpCodes.id });
+  if (used.length === 0) throw new StoreError(401, "Code expired. Request a new one");
   const [member] = await db.select().from(staff).where(and(eq(staff.phone, phone), eq(staff.active, true)));
   if (!member) throw new StoreError(401, "Account disabled");
   return { orgId: member.orgId, staffId: member.id, role: member.role as Role, name: member.name };
